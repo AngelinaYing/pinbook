@@ -382,13 +382,35 @@ function showApp() {
   setTimeout(() => { map.invalidateSize(); fitTrip(state.trip); render(); }, 60);
 }
 
-function goToUpload() {
+function showLandingUI(scrollToUpload) {
   document.getElementById('app').classList.remove('show');
+  document.getElementById('review').classList.remove('show');
+  document.getElementById('statusScreen').classList.remove('show');
   document.getElementById('landing').classList.remove('hide');
   document.body.classList.remove('in-app');
   document.body.classList.remove('viewer-mode');
-  document.getElementById('get-started').scrollIntoView({ behavior: 'smooth' });
+  if (scrollToUpload) document.getElementById('get-started').scrollIntoView({ behavior: 'smooth' });
 }
+
+function goToUpload() {
+  showLandingUI(true);
+  history.pushState({ inApp: false }, '', location.pathname + location.search);
+}
+
+// Entering the demo/import/viewer views pushes a history entry (with a marker
+// hash so the address bar reflects it) so the browser Back button can return
+// to the landing page instead of leaving the site entirely.
+function pushAppHistory(hash) {
+  history.pushState({ inApp: true }, '', location.pathname + location.search + '#' + hash);
+}
+
+window.addEventListener('popstate', (e) => {
+  if (e.state && e.state.inApp) {
+    showApp();
+  } else {
+    showLandingUI(false);
+  }
+});
 
 function enterDemo() {
   TRIPS = JSON.parse(JSON.stringify(TRIPS_DEMO));
@@ -402,6 +424,7 @@ function enterDemo() {
   isDemo = true;
   state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null;
   showApp();
+  pushAppHistory('demo');
 }
 
 // ══════════════════ SHARE ══════════════════
@@ -723,6 +746,7 @@ function confirmImport() {
   document.getElementById('review').classList.remove('show');
   draft = null; draftGo = {}; pickedFile = null;
   showApp();
+  pushAppHistory('map');
 }
 
 // ══════════════════ VIEWER MODE (loading a shared link) ══════════════════
@@ -743,6 +767,7 @@ function loadViewerData(data) {
   state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   showApp();
+  pushAppHistory('map');
 }
 
 // ══════════════════ BOOT ══════════════════
