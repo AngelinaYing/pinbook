@@ -18,7 +18,10 @@
 <div id="landing">
   <nav class="l-nav">
     <div class="logo">Pinbook<em>.</em></div>
-    <button class="l-nav-cta" onclick="enterDemo()">See the demo</button>
+    <div class="l-nav-right">
+      <a class="l-nav-link" id="navMyTrips" href="#myTrips" hidden>Your trips</a>
+      <button class="l-nav-cta" onclick="enterDemo()">See the demo</button>
+    </div>
   </nav>
 
   <div class="hero-stage">
@@ -92,6 +95,12 @@
       </div>
     </header>
   </div>
+
+  <section class="my-trips" id="myTrips" hidden>
+    <div class="band-label">Your trips</div>
+    <div class="my-trips-grid" id="myTripsGrid"></div>
+    <p class="my-trips-note">Saved in this browser. Open a trip's Share menu to get its private edit link for other devices.</p>
+  </section>
 
   <section class="how">
     <div class="band-label">How it works</div>
@@ -216,10 +225,11 @@
 <!-- ═══════════════════ APP ═══════════════════ -->
 <div id="app">
   <header class="app-header">
-    <div class="logo" onclick="location.href='/'" title="Back to start">Pinbook<em>.</em></div>
+    <div class="logo" onclick="goHome()" title="Back to start">Pinbook<em>.</em></div>
     <div id="viewerBadge"></div>
     <div class="trip-tabs" id="tripTabs"></div>
     <div class="header-right">
+      <span class="save-status" id="saveStatus" aria-live="polite"></span>
       <span class="stats" id="stats">Loading…</span>
       <button class="share-btn" id="shareBtn" onclick="openShare()">↗ Share Map</button>
     </div>
@@ -248,15 +258,25 @@
 <div class="modal-overlay" id="modalOverlay" onclick="closeShare(event)">
   <div class="modal" onclick="event.stopPropagation()">
     <h2>Share your map 🗺️</h2>
-    <p>Show people where you've been, what you loved, and the notes you kept — only visited places are shown.</p>
+    <p>Friends see where you've been, what you loved, and the notes you kept — only visited places are shown. The link stays the same as you keep editing.</p>
     <div class="modal-summary" id="modalSummary"></div>
-    <div class="modal-link-row" id="modalLinkRow">
-      <input type="text" id="modalLinkInput" readonly onclick="this.select()">
+    <div id="modalLinks">
+      <div class="modal-link-label">View-only link — send this to friends</div>
+      <div class="modal-link-row show">
+        <input type="text" id="modalLinkInput" readonly onclick="this.select()">
+        <button class="modal-copy" onclick="copyLink('view', this)">Copy</button>
+      </div>
+      <div class="modal-link-label">🔒 Your private edit link — keep it to yourself</div>
+      <div class="modal-link-row show">
+        <input type="text" id="modalEditInput" readonly onclick="this.select()">
+        <button class="modal-copy" onclick="copyLink('edit', this)">Copy</button>
+      </div>
+      <div class="modal-hint">Bookmark it or email it to yourself — it's how you edit this map from another browser or device. Anyone with it can edit.</div>
     </div>
     <div class="modal-status" id="modalStatus"></div>
-    <div class="modal-actions" id="modalActions">
-      <button class="modal-btn primary" id="modalPrimaryBtn" onclick="createShareLink()">Create link</button>
-      <button class="modal-btn secondary" onclick="closeShare()">Cancel</button>
+    <div class="modal-actions">
+      <a class="modal-btn secondary" id="modalPreview" target="_blank" rel="noopener">Preview as a friend ↗</a>
+      <button class="modal-btn primary" id="modalPrimaryBtn">Done</button>
     </div>
   </div>
 </div>

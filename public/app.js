@@ -101,7 +101,105 @@ let TRIPS = {};
 let places = [];
 let ratings = {};
 let isDemo = false;
-const state = { trip: 'all', cat: 'all', query: '', activeId: null, viewer: false };
+// loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
+const state = { trip: 'all', cat: 'all', query: '', activeId: null, viewer: false, loadedKey: null };
+
+// ══════════════════ SAVED MAPS ══════════════════
+// The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
+// can edit ({ id, token, title, count, visited, updatedAt }) plus a backup copy of each map, so
+// edits that never reached the server (tab closed mid-save, offline) aren't lost.
+// `current` is the map being edited in this tab — null in demo and viewer mode.
+let current = null;   // { id, token, dirty, saved, inFlight }
+const LS_INDEX = 'pinbook.myMaps.v1';
+const lsCopyKey = id => 'pinbook.map.' + id;
+const MAP_ID_RE = /^[A-Za-z0-9]{4,16}$/;
+
+function lsGet(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } }
+function lsSet(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch { return false; } }
+function lsDel(key) { try { localStorage.removeItem(key); } catch { /* ignore */ } }
+
+function myMaps() { return lsGet(LS_INDEX, []).filter(m => m && MAP_ID_RE.test(m.id)); }
+function upsertMyMap(entry) {
+  const list = myMaps();
+  const prev = list.find(m => m.id === entry.id) || {};
+  lsSet(LS_INDEX, [{ ...prev, ...entry }, ...list.filter(m => m.id !== entry.id)]);
+}
+function forgetMyMap(id) { lsSet(LS_INDEX, myMaps().filter(m => m.id !== id)); lsDel(lsCopyKey(id)); }
+function tokenFor(id) { return myMaps().find(m => m.id === id)?.token || null; }
+function mapSummary(data) {
+  const ps = data.places || [];
+  return {
+    title: Object.values(data.trips || {}).map(t => t.label).join(' · ') || 'Untitled trip',
+    count: ps.length,
+    visited: ps.filter(p => p.visited === 'went').length,
+  };
+}
+function viewUrl(id) { return `${location.origin}/?m=${id}`; }
+function editUrl(id, token) { return `${location.origin}/?m=${id}#k=${token}`; }
+
+// Lightweight usage counters (see functions/api/event.js). Never blocks or throws.
+function track(name, mapId) {
+  try {
+    fetch('/api/event', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, mapId }), keepalive: true }).catch(() => {});
+  } catch { /* ignore */ }
+}
+
+// ── autosave: every change marks the map dirty and backs it up locally right away; the server
+// copy is updated once edits pause for SAVE_DELAY (keeps KV writes — 1,000/day on the free plan — low).
+const SAVE_DELAY = 2500;
+let saveTimer = null;
+
+function setSaveStatus(s) {
+  const el = document.getElementById('saveStatus');
+  el.textContent = { saved: '✓ Saved', saving: 'Saving…', offline: '⚠ Offline — will retry', denied: '⚠ Can’t save — no edit access' }[s] || '';
+  el.dataset.state = s || '';
+}
+
+function markDirty() {
+  if (!current || state.viewer || isDemo) return;
+  current.dirty++;
+  lsSet(lsCopyKey(current.id), { data: buildMapPayload(), localAt: Date.now(), synced: false });
+  setSaveStatus('saving');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSave, SAVE_DELAY);
+}
+
+async function flushSave({ keepalive = false } = {}) {
+  clearTimeout(saveTimer);
+  const target = current;
+  if (!target || target.dirty === target.saved) return;
+  if (target.inFlight && !keepalive) { saveTimer = setTimeout(flushSave, 1000); return; }
+
+  const version = target.dirty;
+  const data = buildMapPayload();          // computed synchronously, before anything can switch maps
+  const body = JSON.stringify(data);
+  target.inFlight = true;
+  try {
+    const res = await fetch('/api/maps/' + encodeURIComponent(target.id), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Edit-Token': target.token },
+      body,
+      keepalive: keepalive && body.length < 60000,   // browsers cap keepalive bodies at 64KB
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) { const err = new Error(out.error || 'Save failed'); err.status = res.status; throw err; }
+    target.saved = Math.max(target.saved, version);
+    upsertMyMap({ id: target.id, ...mapSummary(data), updatedAt: out.updatedAt });
+    if (target.dirty === version) lsSet(lsCopyKey(target.id), { data, localAt: Date.now(), synced: true });
+    if (current === target) setSaveStatus(target.dirty === target.saved ? 'saved' : 'saving');
+  } catch (e) {
+    if (current === target) {
+      setSaveStatus(e.status === 403 ? 'denied' : 'offline');
+      if (e.status !== 403) saveTimer = setTimeout(flushSave, 10000);
+    }
+  } finally {
+    target.inFlight = false;
+  }
+}
+
+window.addEventListener('pagehide', () => flushSave({ keepalive: true }));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave({ keepalive: true }); });
 
 function escapeHtml(s){ return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function slugify(s) {
@@ -121,8 +219,12 @@ const markers = {};
 
 function initMap() {
   map = L.map('map', { zoomControl: true }).setView([12, -82], 4);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-    attribution: '© OpenStreetMap · © CARTO', subdomains: 'abcd', maxZoom: 19
+  // OpenStreetMap's standard tiles, softened with a CSS filter (.osm-tiles in style.css) to keep the
+  // original light, muted look. CARTO's free basemaps (used before) started requiring an API key in
+  // late 2026. OSM's tile policy is fine for light traffic; switch to a keyed provider if traffic grows.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+    maxZoom: 19, className: 'osm-tiles',
   }).addTo(map);
   rebuildMarkers();
 }
@@ -315,16 +417,19 @@ function setVisited(e, id, val) {
   ratings[id].visited = ratings[id].visited === val ? null : val;
   if (ratings[id].visited !== 'went') ratings[id].rating = 0;   // comment is kept
   render();
+  markDirty();
 }
 function setRating(e, id, val) {
   if (state.viewer) return;
   e.stopPropagation();
   ratings[id].rating = ratings[id].rating === val ? 0 : val;
   render();
+  markDirty();
 }
 function setComment(id, val) {
   if (state.viewer) return;
   ratings[id].comment = val;   // no re-render (keeps textarea focus); refresh popup if open
+  markDirty();
   const m = markers[id];
   if (m && m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(places.find(p => p.id === id)));
 }
@@ -364,7 +469,7 @@ document.getElementById('searchInput').addEventListener('input', e => {
   state.query = e.target.value; state.activeId = null; render();
 });
 
-// ══════════════════ SHOW APP / DEMO ══════════════════
+// ══════════════════ SHOW APP / DEMO / NAVIGATION ══════════════════
 function showApp() {
   document.getElementById('landing').classList.add('hide');
   document.getElementById('review').classList.remove('show');
@@ -376,6 +481,7 @@ function showApp() {
   document.getElementById('viewerBadge').innerHTML = state.viewer
     ? `<div class="viewer-badge">👀 Shared map · <a href="/">Make your own</a></div>`
     : (isDemo ? `<a class="demo-cta" href="#get-started" onclick="goToUpload();return false;">✦ Map my own trip</a>` : '');
+  if (state.viewer || isDemo) setSaveStatus('');
 
   if (!mapInited) { initMap(); mapInited = true; } else { rebuildMarkers(); }
   renderTripTabs();
@@ -383,36 +489,40 @@ function showApp() {
 }
 
 function showLandingUI(scrollToUpload) {
+  flushSave();
   document.getElementById('app').classList.remove('show');
   document.getElementById('review').classList.remove('show');
   document.getElementById('statusScreen').classList.remove('show');
   document.getElementById('landing').classList.remove('hide');
   document.body.classList.remove('in-app');
   document.body.classList.remove('viewer-mode');
+  renderMyTrips();
   if (scrollToUpload) document.getElementById('get-started').scrollIntoView({ behavior: 'smooth' });
 }
 
+function goHome() {
+  showLandingUI(false);
+  history.pushState({ inApp: false }, '', '/');
+}
 function goToUpload() {
   showLandingUI(true);
-  history.pushState({ inApp: false }, '', location.pathname + location.search);
+  history.pushState({ inApp: false }, '', '/');
 }
 
-// Entering the demo/import/viewer views pushes a history entry (with a marker
-// hash so the address bar reflects it) so the browser Back button can return
-// to the landing page instead of leaving the site entirely.
-function pushAppHistory(hash) {
-  history.pushState({ inApp: true }, '', location.pathname + location.search + '#' + hash);
-}
-
+// Every in-app view gets a real history entry so the browser Back button returns to the landing
+// page, and Forward/Back between views re-opens the right one.
 window.addEventListener('popstate', (e) => {
-  if (e.state && e.state.inApp) {
-    showApp();
-  } else {
-    showLandingUI(false);
-  }
+  const s = e.state;
+  if (!s || !s.inApp) { showLandingUI(false); return; }
+  const key = s.demo ? 'demo' : (s.mapId ? 'map:' + s.mapId : null);
+  if (!key || key === state.loadedKey) showApp();
+  else if (s.demo) enterDemo({ push: false });
+  else openMap(s.mapId, { asViewer: !!s.asViewer, history: 'none' });
 });
 
-function enterDemo() {
+function enterDemo({ push = true } = {}) {
+  flushSave();
+  current = null;
   TRIPS = JSON.parse(JSON.stringify(TRIPS_DEMO));
   places = PLACES_DEMO.map(p => ({ ...p }));
   ratings = {};
@@ -423,87 +533,204 @@ function enterDemo() {
   });
   isDemo = true;
   state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.loadedKey = 'demo';
+  document.getElementById('searchInput').value = '';
   showApp();
-  pushAppHistory('demo');
+  if (push) { history.pushState({ inApp: true, demo: true }, '', '/#demo'); track('demo_opened'); }
 }
 
-// ══════════════════ SHARE ══════════════════
-let currentShareUrl = null;
+// ══════════════════ OPEN A SAVED MAP (owner or viewer) ══════════════════
+// history: 'push' (navigating from inside the site), 'replace' (arrived via the URL), 'none' (popstate).
+async function openMap(id, { asViewer = false, history: hist = 'replace' } = {}) {
+  flushSave();
+  const token = asViewer ? null : tokenFor(id);
+  document.getElementById('landing').classList.add('hide');
+  document.getElementById('app').classList.remove('show');
+  document.body.classList.remove('in-app');
+  showStatus('Loading map…', '');
 
-function buildMapPayload() {
-  const usedTrips = new Set(places.map(p => p.trip));
-  const trips = {};
-  usedTrips.forEach(t => { if (TRIPS[t]) trips[t] = TRIPS[t]; });
+  let data = null, fetchErr = null;
+  try {
+    const res = await fetch('/api/maps/' + encodeURIComponent(id), { headers: token ? { 'X-Edit-Token': token } : {} });
+    const out = await res.json().catch(() => ({}));
+    if (res.ok) data = out; else fetchErr = res.status === 404 ? 'notfound' : 'error';
+  } catch { fetchErr = 'network'; }
+
+  // A token the server rejects is useless — drop it so this browser stops treating the map as its own.
+  if (token && data && !data.canEdit) forgetMyMap(id);
+
+  // This browser has edits the server never got (tab closed mid-save, or offline): prefer them.
+  let pendingPush = false;
+  const local = token ? lsGet(lsCopyKey(id), null) : null;
+  if (local && !local.synced && local.data && ((data && data.canEdit) || fetchErr === 'network')) {
+    data = { ...local.data, canEdit: true };
+    pendingPush = true;
+  }
+
+  if (!data) {
+    if (fetchErr === 'notfound') showStatus("This map link doesn't exist or was removed.", '', true);
+    else showStatus("Couldn't load this map.", 'Check your connection and refresh to try again.', true);
+    return;
+  }
+
+  if (data.canEdit) {
+    loadOwnerData(id, token, data);
+  } else {
+    if (!(data.places || []).some(p => p.visited === 'went')) {
+      showStatus('This map has no visited places yet.', 'The person who made it hasn’t marked anything as visited.', true);
+      return;
+    }
+    if (asViewer) track('viewer_preview_opened', id);
+    loadViewerData(data, id);
+  }
+
+  const url = '/?m=' + id + (asViewer ? '&view=1' : '');
+  const hs = { inApp: true, mapId: id, asViewer };
+  if (hist === 'push') history.pushState(hs, '', url);
+  else if (hist === 'replace') history.replaceState(hs, '', url);
+
+  if (pendingPush) markDirty(); else if (data.canEdit) setSaveStatus('saved');
+}
+
+function splitPlaces(rawPlaces) {
+  const ps = [], rs = {};
+  rawPlaces.forEach(({ visited, rating, comment, ...p }) => {
+    ps.push(p);
+    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '' };
+  });
+  return { ps, rs };
+}
+
+function loadOwnerData(id, token, data) {
+  const { ps, rs } = splitPlaces(data.places || []);
+  TRIPS = data.trips || {};
+  places = ps; ratings = rs;
+  current = { id, token, dirty: 0, saved: 0, inFlight: false };
+  upsertMyMap({ id, token, ...mapSummary(data), updatedAt: data.updatedAt });
+  const tripKeys = Object.keys(TRIPS);
+  isDemo = false;
+  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
+  state.loadedKey = 'map:' + id;
+  document.getElementById('searchInput').value = '';
+  showApp();
+}
+
+function loadViewerData(data, id) {
+  const { ps, rs } = splitPlaces((data.places || []).filter(p => p.visited === 'went'));
+  TRIPS = data.trips || {};
+  places = ps; ratings = rs;
+  current = null;
+  const tripKeys = Object.keys(TRIPS);
+  isDemo = false;
+  state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
+  state.loadedKey = 'map:' + id;
+  document.getElementById('searchInput').value = '';
+  showApp();
+}
+
+// ══════════════════ MY TRIPS (landing page list of maps this browser can edit) ══════════════════
+function timeAgo(iso) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (!isFinite(s)) return '';
+  if (s < 60) return 'just now';
+  const units = [[60, 'minute'], [3600, 'hour'], [86400, 'day'], [2592000, 'month'], [31536000, 'year']];
+  let i = 0; while (i < units.length - 1 && s >= units[i + 1][0]) i++;
+  const n = Math.floor(s / units[i][0]);
+  return `${n} ${units[i][1]}${n === 1 ? '' : 's'} ago`;
+}
+
+function renderMyTrips() {
+  const list = myMaps();
+  document.getElementById('myTrips').hidden = !list.length;
+  const navLink = document.getElementById('navMyTrips');
+  navLink.hidden = !list.length;
+  navLink.textContent = `My trips (${list.length})`;
+  document.getElementById('myTripsGrid').innerHTML = list.map(m => `
+    <div class="mt-card">
+      <button class="mt-open" data-id="${escapeHtml(m.id)}">
+        <span class="mt-title">${escapeHtml(m.title || 'Untitled trip')}</span>
+        <span class="mt-meta">${m.count != null ? `${m.count} places · ${m.visited || 0} visited` : 'Not opened yet'}${m.updatedAt ? ' · edited ' + timeAgo(m.updatedAt) : ''}</span>
+      </button>
+      <button class="mt-forget" data-id="${escapeHtml(m.id)}" title="Remove from this browser" aria-label="Remove from this browser">✕</button>
+    </div>`).join('');
+}
+
+document.getElementById('myTripsGrid').addEventListener('click', e => {
+  const open = e.target.closest('.mt-open');
+  if (open) { openMap(open.dataset.id, { history: 'push' }); return; }
+  const forget = e.target.closest('.mt-forget');
+  if (forget) {
+    const m = myMaps().find(x => x.id === forget.dataset.id);
+    if (!m) return;
+    const ok = confirm(`Remove "${m.title || 'this trip'}" from this browser?\n\nThe map stays online and its share link keeps working, but you'll need your private edit link to edit it again.`);
+    if (ok) { forgetMyMap(m.id); renderMyTrips(); }
+  }
+});
+
+// ══════════════════ SHARE ══════════════════
+function buildMapPayload(trips = TRIPS, ps = places, rs = ratings) {
+  const usedTrips = new Set(ps.map(p => p.trip));
+  const outTrips = {};
+  usedTrips.forEach(t => { if (trips[t]) outTrips[t] = trips[t]; });
   return {
-    trips,
-    places: places.map(p => ({ ...p, ...ratings[p.id] })),
+    trips: outTrips,
+    places: ps.map(p => ({ ...p, ...rs[p.id] })),
   };
 }
 
-function openShare() {
-  currentShareUrl = null;
-  document.getElementById('modalLinkRow').classList.remove('show');
-  const statusEl = document.getElementById('modalStatus');
-  statusEl.textContent = ''; statusEl.classList.remove('err');
-  const btn = document.getElementById('modalPrimaryBtn');
-  btn.disabled = false; btn.textContent = 'Create link'; btn.onclick = createShareLink;
-
+function snapshotHtml() {
   const went = places.filter(p => ratings[p.id].visited === 'went');
   const trips = [...new Set(went.map(p => p.trip))].map(t => TRIPS[t]?.label).join(', ') || 'None yet';
-  const fav = (() => {
-    const bycat = {};
-    went.filter(p => ratings[p.id].rating > 0).forEach(p => {
-      if (!bycat[p.cat]) bycat[p.cat] = { sum: 0, n: 0 };
-      bycat[p.cat].sum += ratings[p.id].rating; bycat[p.cat].n++;
-    });
-    const best = Object.entries(bycat).sort((a, b) => (b[1].sum / b[1].n) - (a[1].sum / a[1].n))[0];
-    return best ? `${CATS[best[0]]?.icon} ${CATS[best[0]]?.label}` : '—';
-  })();
+  const bycat = {};
+  went.filter(p => ratings[p.id].rating > 0).forEach(p => {
+    if (!bycat[p.cat]) bycat[p.cat] = { sum: 0, n: 0 };
+    bycat[p.cat].sum += ratings[p.id].rating; bycat[p.cat].n++;
+  });
+  const best = Object.entries(bycat).sort((a, b) => (b[1].sum / b[1].n) - (a[1].sum / a[1].n))[0];
+  const fav = best ? `${CATS[best[0]]?.icon} ${CATS[best[0]]?.label}` : '—';
   const notes = went.filter(p => ratings[p.id].comment && ratings[p.id].comment.trim()).length;
-  document.getElementById('modalSummary').innerHTML = `
-    <b>Your snapshot</b>
-    📍 ${went.length} places visited across ${[...new Set(went.map(p => p.trip))].length || 0} trip(s)<br/>
-    🗺️ Trips: ${trips}<br/>
+  return `
+    <b>What friends will see</b>
+    📍 ${went.length} visited place${went.length === 1 ? '' : 's'}<br/>
+    🗺️ Trips: ${escapeHtml(trips)}<br/>
     ❤️ Top category: ${fav}<br/>
-    📝 Notes kept: ${notes}
-  `;
+    📝 Notes kept: ${notes}`;
+}
+
+function openShare() {
+  document.getElementById('modalSummary').innerHTML = snapshotHtml();
+  const links = document.getElementById('modalLinks');
+  const preview = document.getElementById('modalPreview');
+  const btn = document.getElementById('modalPrimaryBtn');
+  const statusEl = document.getElementById('modalStatus');
+  statusEl.textContent = ''; statusEl.classList.remove('err');
+
+  if (isDemo || !current) {
+    links.hidden = true; preview.hidden = true;
+    statusEl.textContent = 'This is the demo map. Start your own trip to get a link you can share.';
+    btn.textContent = '✦ Map my own trip';
+    btn.onclick = () => { closeShare(); goToUpload(); };
+  } else {
+    flushSave();   // make sure friends see the latest version
+    links.hidden = false; preview.hidden = false;
+    document.getElementById('modalLinkInput').value = viewUrl(current.id);
+    document.getElementById('modalEditInput').value = editUrl(current.id, current.token);
+    preview.href = viewUrl(current.id) + '&view=1';
+    const went = places.filter(p => ratings[p.id].visited === 'went').length;
+    if (!went) { statusEl.textContent = 'Mark at least one place as visited — friends only see visited places.'; statusEl.classList.add('err'); }
+    btn.textContent = 'Done';
+    btn.onclick = () => closeShare();
+  }
   document.getElementById('modalOverlay').classList.add('show');
 }
 
-async function createShareLink() {
-  const btn = document.getElementById('modalPrimaryBtn');
-  const statusEl = document.getElementById('modalStatus');
-  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Creating…';
-  statusEl.textContent = ''; statusEl.classList.remove('err');
-  try {
-    const res = await fetch('/api/maps', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(buildMapPayload()),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Something went wrong.');
-    currentShareUrl = data.url;
-    const input = document.getElementById('modalLinkInput');
-    input.value = data.url;
-    document.getElementById('modalLinkRow').classList.add('show');
-    statusEl.textContent = 'Anyone with this link can view your map.';
-    btn.disabled = false; btn.textContent = 'Copy link'; btn.onclick = copyShareLink;
-    input.select();
-  } catch (e) {
-    statusEl.textContent = e.message; statusEl.classList.add('err');
-    btn.disabled = false; btn.textContent = 'Try again'; btn.onclick = createShareLink;
-  }
-}
-
-function copyShareLink() {
-  if (!currentShareUrl) return;
-  const btn = document.getElementById('modalPrimaryBtn');
-  const restore = () => setTimeout(() => { btn.textContent = 'Copy link'; }, 1400);
-  navigator.clipboard.writeText(currentShareUrl).then(() => {
-    btn.textContent = 'Copied ✓'; restore();
-  }).catch(() => {
-    document.getElementById('modalLinkInput').select();
-  });
+function copyLink(kind, btnEl) {
+  const input = document.getElementById(kind === 'edit' ? 'modalEditInput' : 'modalLinkInput');
+  const done = () => { btnEl.textContent = 'Copied ✓'; setTimeout(() => { btnEl.textContent = 'Copy'; }, 1400); };
+  navigator.clipboard.writeText(input.value).then(done).catch(() => { input.select(); });
+  track(kind === 'edit' ? 'edit_link_copied' : 'view_link_copied', current?.id);
 }
 
 function closeShare(e) {
@@ -602,6 +829,10 @@ function cancelImport() {
   draft = null; draftGo = {}; pickedFile = null;
   document.getElementById('review').classList.remove('show');
   document.getElementById('landing').classList.remove('hide');
+  cancelImportForm();
+}
+
+function cancelImportForm() {
   dropEl.classList.remove('has-file');
   document.getElementById('dropTitle').textContent = 'Drop your Google Takeout CSV here';
   document.getElementById('dropSub').innerHTML = 'or <span class="linklike">browse your files</span>';
@@ -610,6 +841,8 @@ function cancelImport() {
   document.getElementById('tripRegion').value = '';
   fileInput.value = '';
   showDropResult('');
+  const submit = document.getElementById('importSubmit');
+  submit.disabled = false; submit.textContent = 'Find my places on the map';
 }
 
 function renderReview() {
@@ -727,29 +960,58 @@ async function retryRow(id) {
   }
 }
 
-function confirmImport() {
+// Creates the saved map on the server as soon as the review is confirmed — from here on every
+// edit autosaves to it, and the share link is stable.
+async function confirmImport() {
   const resolved = draft.places.filter(p => p.lat != null && p.lng != null);
   if (!resolved.length) return;
   const trip = draft.trip;
 
-  TRIPS = { [trip]: { label: draft.label, color: colorFor(trip), emoji: '📍' } };
-  places = resolved.map(p => ({ id: p.id, trip, name: p.name, cat: p.cat, lat: p.lat, lng: p.lng, note: p.note, city: p.city }));
-  ratings = {};
+  const newTrips = { [trip]: { label: draft.label, color: colorFor(trip), emoji: '📍' } };
+  const newPlaces = resolved.map(p => ({ id: p.id, trip, name: p.name, cat: p.cat, lat: p.lat, lng: p.lng, note: p.note, city: p.city }));
+  const newRatings = {};
   resolved.forEach(p => {
-    ratings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '' };
+    newRatings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '' };
   });
+  const payload = buildMapPayload(newTrips, newPlaces, newRatings);
+
+  const btn = document.getElementById('reviewContinue');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Saving your map…';
+  let out;
+  try {
+    const res = await fetch('/api/maps', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || 'Could not save your map.');
+  } catch (err) {
+    renderReviewSummary();
+    document.getElementById('reviewSummary').innerHTML +=
+      ` · <span class="err">${escapeHtml(err.message === 'Failed to fetch' ? 'You seem to be offline.' : err.message)} Try again.</span>`;
+    btn.disabled = false; btn.textContent = 'Continue to my map →';
+    return;
+  }
+  btn.disabled = false; btn.textContent = 'Continue to my map →';
+
+  TRIPS = newTrips; places = newPlaces; ratings = newRatings;
+  current = { id: out.id, token: out.editToken, dirty: 0, saved: 0, inFlight: false };
+  upsertMyMap({ id: out.id, token: out.editToken, ...mapSummary(payload), updatedAt: out.updatedAt });
+  lsSet(lsCopyKey(out.id), { data: payload, localAt: Date.now(), synced: true });
 
   isDemo = false;
   state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null;
-  state.trip = Object.keys(TRIPS).length === 1 ? trip : 'all';
+  state.trip = trip;
+  state.loadedKey = 'map:' + out.id;
   document.getElementById('searchInput').value = '';
   document.getElementById('review').classList.remove('show');
   draft = null; draftGo = {}; pickedFile = null;
+  cancelImportForm();
   showApp();
-  pushAppHistory('map');
+  setSaveStatus('saved');
+  history.pushState({ inApp: true, mapId: out.id }, '', '/?m=' + out.id);
 }
 
-// ══════════════════ VIEWER MODE (loading a shared link) ══════════════════
+// ══════════════════ STATUS SCREEN (loading / not found) ══════════════════
 function showStatus(title, sub, isError) {
   document.getElementById('statusTitle').textContent = title;
   document.getElementById('statusSub').textContent = sub || '';
@@ -757,35 +1019,18 @@ function showStatus(title, sub, isError) {
   document.getElementById('statusScreen').classList.add('show');
 }
 
-function loadViewerData(data) {
-  TRIPS = data.trips || {};
-  places = (data.places || []).filter(p => p.visited === 'went');
-  ratings = {};
-  places.forEach(p => { ratings[p.id] = { visited: p.visited, rating: p.rating || 0, comment: p.comment || '' }; });
-  const tripKeys = Object.keys(TRIPS);
-  isDemo = false;
-  state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null;
-  state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
-  showApp();
-  pushAppHistory('map');
-}
-
 // ══════════════════ BOOT ══════════════════
-(async () => {
-  const id = new URLSearchParams(location.search).get('m');
-  if (!id) return;
-  document.getElementById('landing').classList.add('hide');
-  showStatus('Loading map…', '');
-  try {
-    const res = await fetch(`/api/maps/${encodeURIComponent(id)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Map not found.');
-    if (!data.places || !data.places.some(p => p.visited === 'went')) {
-      showStatus('This map has no visited places yet.', 'The person who made it hasn’t marked anything as visited.', true);
-      return;
-    }
-    loadViewerData(data);
-  } catch (e) {
-    showStatus("This map link doesn't exist or was removed.", '', true);
+(() => {
+  const params = new URLSearchParams(location.search);
+  const id = params.get('m');
+  // A private edit link (/?m=<id>#k=<token>) hands this browser edit access. Store it, then strip
+  // the token from the address bar so it isn't left on screen or in screenshots.
+  const k = new URLSearchParams(location.hash.slice(1)).get('k');
+  if (id && MAP_ID_RE.test(id) && k) {
+    upsertMyMap({ id, token: k });
+    history.replaceState(null, '', location.pathname + location.search);
   }
+  renderMyTrips();
+  if (id) openMap(id, { asViewer: params.get('view') === '1' });
+  else if (location.hash === '#demo') { enterDemo({ push: false }); history.replaceState({ inApp: true, demo: true }, '', '/#demo'); }
 })();

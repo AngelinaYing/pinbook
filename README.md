@@ -10,28 +10,38 @@ Turn a Google Maps "saved places" export into a personal, shareable travel map �
 1. Export your **Saved** places from Google Maps via [Google Takeout](https://takeout.google.com) (CSV).
 2. Drop the CSV into Pinbook, name the trip. A server-side function extracts each place's Google CID from its Maps URL and geocodes it via the Places API (New).
 3. Review the results, grouped by city — uncheck anything you didn't actually visit (it stays on the map, just faded), fix or drop anything that didn't match confidently.
-4. Rate and add notes to the places you visited, then hit **Share Map**. Anyone with the link sees a read-only map of your visited places.
+4. Confirming the review saves the map on the server right away. Rating and notes autosave as you go (a local backup copy covers closed tabs and offline moments).
+5. **Share Map** shows two links: a **view-only link** for friends (visited places only, stays the same as you keep editing) and a **private edit link** (`/?m=<id>#k=<token>`) — the only way back into editing from another browser or device, since there are no accounts.
+6. The landing page lists **My trips** — every map this browser can edit.
 
 ## Stack
 
 - **Frontend:** static HTML/CSS/JS + [Leaflet](https://leafletjs.com/) — no build step, no framework.
 - **Backend:** [Cloudflare Pages Functions](https://developers.cloudflare.com/pages/functions/) — one project, one deploy, file-based API routes.
-- **Storage:** Cloudflare KV — one namespace caches geocode results by CID (free re-imports), one stores finished shareable maps.
+- **Storage:** Cloudflare KV — one namespace caches geocode results by CID (free re-imports), one stores saved maps. Each map stores only a SHA-256 *hash* of its edit token.
+- **Usage stats:** Workers Analytics Engine (`EVENTS` binding) — see "Usage stats" below.
+- **Basemap:** OpenStreetMap standard tiles, softened with a CSS filter (`.osm-tiles`). CARTO's free basemaps (used originally) started requiring an API key in late 2026.
 - **Geocoding:** Google Places API (New), Text Search.
 
 ```
 public/
   index.html          landing + review screen + app shell (all three "pages" in one file, toggled via CSS classes)
-  app.js              all client state + rendering — three modes share one render path: demo, live import, viewer (shared link)
+  app.js              all client state + rendering — three modes share one render path: demo, owner (editable saved map), viewer (shared link).
+                      Saved-map/autosave logic is the "SAVED MAPS" block near the top.
   style.css           includes a full mobile breakpoint at the bottom (@media max-width: 760px)
 functions/
   api/import.js        POST: CSV rows -> geocoded places (calls Google Places API, caches by CID in KV)
-  api/maps/index.js     POST: persist a finished map, returns a shareId + URL
-  api/maps/[id].js       GET: fetch a shared map by id
+  api/maps/index.js     POST: create a saved map, returns { id, editToken, url, editUrl }
+  api/maps/[id].js       GET: owner view with a valid X-Edit-Token header, else visited-only viewer view
+                         PUT: update the map (requires X-Edit-Token)
+  api/event.js           POST: client-side usage counters (allowlisted event names)
+  _lib/maps.js           edit-token hashing, map validation, owner/viewer views
+  _lib/events.js         Analytics Engine logging helper (silent no-op if the binding is missing)
   _lib/pipeline.js      geocoding/categorization logic, ported from reference/pipeline.mjs for the Workers runtime
   _lib/id.js             short shareId generator
 reference/            the original hand-built prototype (Prototype.html) + CLI pipeline (pipeline.mjs) this app was built from
-fixtures/              real sample Takeout CSVs (Colombia, Yosemite) used for testing
+fixtures/              real sample Takeout data used for testing: CSVs (Colombia, Yosemite)
+                       + takeout-2026-08-16.zip (full Saved-lists export, 19 lists)
 ```
 
 ## Run it locally
@@ -73,7 +83,9 @@ npx wrangler pages secret put GOOGLE_MAPS_KEY --project-name=pinbook   # pastes 
 | Change map/pin behavior, ratings, review screen logic | `public/app.js` |
 | Change how a place gets categorized (food/nature/culture/...) | `functions/_lib/pipeline.js` → `TYPE_TO_CAT` (Google types) and `KEYWORD_RULES` (name-based fallback) |
 | Change the demo dataset | `public/app.js` → `PLACES_DEMO` and `DEMO_RATINGS` near the top |
-| Change what a shared map stores/shows | `functions/api/maps/index.js` (save) and `public/app.js` → `loadViewerData()` (load) |
+| Change what a shared map stores/shows | `functions/_lib/maps.js` (`viewerView`, validation) and `public/app.js` → `loadViewerData()` / `buildMapPayload()` |
+| Change autosave timing or what counts as an edit | `public/app.js` → `SAVE_DELAY`, `markDirty()` (called from `setVisited` / `setRating` / `setComment`) |
+| Add a tracked usage event | Server: `logEvent(env, 'name', …)`; client: `track('name')` + add the name to `CLIENT_EVENTS` in `functions/_lib/events.js` |
 | Add a new API route | New file under `functions/api/` — Cloudflare Pages uses file-based routing automatically, `[id].js` = dynamic segment |
 
 After any change: `npm run dev` and click through the actual flow in a browser before deploying — there's no automated test suite.
@@ -84,6 +96,27 @@ After any change: `npm run dev` and click through the actual flow in a browser b
 - **Check usage/cost:** Google Cloud Console → APIs & Services → Places API (New) → Metrics. Cloudflare Pages/Functions/KV usage: Cloudflare dashboard → the `pinbook` project. Both are comfortably inside free tiers at portfolio-project traffic levels.
 - **See what's stored:** `npx wrangler kv key list --namespace-id=<id>` (ids are in `wrangler.toml`) to list geocode cache entries or saved maps; `npx wrangler kv key get <key> --namespace-id=<id>` to inspect one.
 - **No rate limiting exists yet** on `/api/import` or `/api/maps` — see `ROADMAP.md` if this ever needs addressing.
+- **KV write budget:** the free plan allows ~1,000 KV writes/day across the whole account. Autosave only writes after edits pause for 2.5s, so one editing session costs a handful of writes, not one per keystroke. If saves start failing with real traffic, that's the first thing to check (move maps to D1).
+
+## Usage stats
+
+Server and client events (`map_created`, `map_saved`, `owner_opened`, `share_viewed`, `import_run`, `demo_opened`, `view_link_copied`, `edit_link_copied`, `viewer_preview_opened`) go to the Analytics Engine dataset `pinbook_events`. Nothing is recorded locally (`wrangler pages dev` discards writes), and the dataset only appears after the first deploy writes to it.
+
+One-time setup to read them:
+
+1. Go to https://dash.cloudflare.com, click the profile icon (top right) → **My Profile** → **API Tokens** → **Create Token**.
+2. Scroll to **Create Custom Token** → **Get started**.
+3. **Token name:** `Pinbook stats (read-only)`.
+4. **Permissions:** pick `Account` → `Account Analytics` → `Read`. Nothing else.
+5. **Account Resources:** `Include` → your account. Leave the rest as is → **Continue to summary** → **Create Token**.
+6. Copy the token (it's shown only once).
+7. Get your account ID: run `npx wrangler whoami` (or Dashboard → Workers & Pages → the Account ID in the right sidebar).
+8. In the repo root, create a file named `.stats.env` (already gitignored) with two lines:
+   ```
+   CF_ACCOUNT_ID=<your account id>
+   CF_API_TOKEN=<the token from step 6>
+   ```
+9. Run `scripts/stats.sh` (last 7 days) or `scripts/stats.sh 30`. Columns: event name, how many times it happened, and `total n` (summed place counts — e.g. places imported).
 
 ## Troubleshooting
 
@@ -93,4 +126,4 @@ After any change: `npm run dev` and click through the actual flow in a browser b
 
 ## Status & what's next
 
-v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.
+v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.

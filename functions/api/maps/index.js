@@ -1,24 +1,12 @@
 import { generateId } from '../../_lib/id.js';
+import { generateToken, hashToken, readMapBody, json } from '../../_lib/maps.js';
+import { logEvent } from '../../_lib/events.js';
 
-const MAX_PLACES = 500;
-
+// POST /api/maps — create a saved map. Returns its id plus a secret edit token
+// (shown to the creator once; only its hash is stored).
 export async function onRequestPost({ request, env }) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: 'Expected JSON body.' }, 400);
-  }
-
-  const { trips, places } = body || {};
-  if (!trips || typeof trips !== 'object' || !Array.isArray(places) || !places.length) {
-    return json({ error: 'Missing trips or places.' }, 400);
-  }
-  if (places.length > MAX_PLACES) {
-    return json({ error: `That's ${places.length} places — v1 caps a map at ${MAX_PLACES}.` }, 400);
-  }
-
-  const payload = { trips, places, createdAt: new Date().toISOString() };
+  const { data, error, status } = await readMapBody(request);
+  if (error) return json({ error }, status);
 
   let id;
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -26,18 +14,20 @@ export async function onRequestPost({ request, env }) {
     const existing = await env.MAPS.get(candidate);
     if (!existing) { id = candidate; break; }
   }
-  if (!id) return json({ error: 'Could not allocate a share id, try again.' }, 500);
+  if (!id) return json({ error: 'Could not allocate a map id, try again.' }, 500);
 
-  await env.MAPS.put(id, JSON.stringify(payload));
+  const editToken = generateToken();
+  const now = new Date().toISOString();
+  const record = { ...data, createdAt: now, updatedAt: now, editTokenHash: await hashToken(editToken) };
+  await env.MAPS.put(id, JSON.stringify(record));
+  logEvent(env, 'map_created', { mapId: id, n: data.places.length });
 
-  const url = new URL(request.url);
-  const shareUrl = `${url.origin}/?m=${id}`;
-  return json({ id, url: shareUrl });
-}
-
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
+  const origin = new URL(request.url).origin;
+  return json({
+    id,
+    editToken,
+    updatedAt: now,
+    url: `${origin}/?m=${id}`,
+    editUrl: `${origin}/?m=${id}#k=${editToken}`,
+  }, 201);
 }

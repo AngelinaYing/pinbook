@@ -1,4 +1,5 @@
 import { resolveRow } from '../_lib/pipeline.js';
+import { logEvent } from '../_lib/events.js';
 
 const MAX_ROWS = 300;
 
@@ -41,6 +42,7 @@ export async function onRequestPost({ request, env }) {
     places.push({ id: i + 1, trip, ...resolved });
   }
 
+  logEvent(env, 'import_run', { n: places.length });
   return json({
     places,
     stats: { total: places.length, needsReview: needsReviewCount },
