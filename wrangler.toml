@@ -15,6 +15,9 @@ id = "005f5338f369458da85141183db197eb"
 # EVENTS: Workers Analytics Engine dataset for lightweight usage counters (map_created,
 # share_viewed, …). Write-only from Functions; query it with scripts/stats.sh. Free tier is
 # 100k data points/day. Locally, wrangler discards these writes.
-[[analytics_engine_datasets]]
-binding = "EVENTS"
-dataset = "pinbook_events"
+# DISABLED for now: Cloudflare rejects deploys with "You need to enable Analytics Engine" even
+# though the pinbook_events dataset exists (2026-12-09). Uncomment once deploys accept it;
+# until then logEvent() is a silent no-op.
+# [[analytics_engine_datasets]]
+# binding = "EVENTS"
+# dataset = "pinbook_events"
