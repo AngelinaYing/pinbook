@@ -11,7 +11,8 @@ A personal travel journal on a map: start a trip, pin the places you went (with 
 1. **Start a trip** (landing page or "＋ New trip" in My trips): name + optional start/end dates. The map is saved immediately (empty).
 2. **Add a place you went…** — type 3+ characters, pick a suggestion; the pin drops on the map. Search runs through `/api/places/*` (Google Places Autocomplete + Place Details, cost-capped — see "Search costs").
 3. Each place card has a **date + time** (limited to the trip's dates; new places default to the previous place's date). Once anything is dated, the list groups by day, sorted by time, with undated places under "Unscheduled".
-4. **⋯** on a card opens the edit panel: change category, drag the pin on the map to fix its location, delete the place. **✎ Edit trip** renames the trip / changes its dates.
+4. Dated places become the trip's **route**: numbered stops per day, a color per day, arrows between stops in visit order (dashed for jumps over 100 km), with a **Route on/off** toggle on the map. Day headers in the list ("Day 2 · Sun, May 3") zoom the map to that day.
+5. **⋯** on a card opens the edit panel: change category, drag the pin on the map to fix its location, delete the place. **✎ Edit trip** renames the trip / changes its dates.
 
 **Optional — import from Google Maps:**
 1. Export your **Saved** places from Google Maps via [Google Takeout](https://takeout.google.com) (CSV).
@@ -96,6 +97,8 @@ npx wrangler pages secret put GOOGLE_MAPS_KEY --project-name=pinbook   # pastes 
 | Change what a shared map stores/shows | `functions/_lib/maps.js` (`viewerView`, validation) and `public/app.js` → `loadViewerData()` / `buildMapPayload()` |
 | Change how place search works / what it costs | `functions/_lib/places.js` (field mask, bias radius) and `public/app.js` → "ADD A PLACE" block (debounce, min chars, cache) |
 | Change the place card (date/time, edit panel) | `public/app.js` → `cardHtml()`; day grouping in `render()` |
+| Change the route / day colors / arrows | `public/app.js` → "ITINERARY + ROUTE" block (`computeItinerary`, `drawRoute`, `DAY_COLORS`, `LONG_JUMP_M`) |
+| Change the demo's visit dates | `public/app.js` → `DEMO_WHEN` |
 | Change autosave timing or what counts as an edit | `public/app.js` → `SAVE_DELAY`, `markDirty()` (called from `setVisited` / `setRating` / `setComment`) |
 | Add a tracked usage event | Server: `logEvent(env, 'name', …)`; client: `track('name')` + add the name to `CLIENT_EVENTS` in `functions/_lib/events.js` |
 | Add a new API route | New file under `functions/api/` — Cloudflare Pages uses file-based routing automatically, `[id].js` = dynamic segment |
@@ -153,4 +156,4 @@ One-time setup to read them:
 
 ## Status & what's next
 
-v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. v2 Phase 2 (Dec 2026): create trips + add places by search in the app, visit date/time per place, edit/move/delete places, landing page repositioned around starting a trip. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.
+v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. v2 Phase 2 (Dec 2026): create trips + add places by search in the app, visit date/time per place, edit/move/delete places, landing page repositioned around starting a trip. v2 Phase 3 (Dec 2026): route arrows, numbered stops, per-day colors, Day N itinerary. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.

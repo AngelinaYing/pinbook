@@ -1,7 +1,7 @@
 // ══════════════════ DEMO DATA (used by "See the demo" — untouched from the original prototype) ══════════════════
 const TRIPS_DEMO = {
-  colombia2025: { label: 'Colombia Trip', color: '#7c3aed', emoji: '🇨🇴' },
-  yosemite2023: { label: 'Yosemite Trip', color: '#16a34a', emoji: '🏕️' },
+  colombia2025: { label: 'Colombia Trip', color: '#7c3aed', emoji: '🇨🇴', startDate: '2025-03-14', endDate: '2025-03-19' },
+  yosemite2023: { label: 'Yosemite Trip', color: '#16a34a', emoji: '🏕️', startDate: '2023-07-08', endDate: '2023-07-09' },
 };
 const CATS = {
   food:         { icon: '🍽️', label: 'Food',      color: '#e8520a' },
@@ -96,13 +96,26 @@ const DEMO_RATINGS = {
   69: { visited: 'went', rating: 5, comment: "The classic postcard shot of the valley. Pull over, it's worth the two minutes." },
 };
 
+// Visit date/time for the demo's visited places, so the demo shows a day-by-day route
+// (Bogotá → flight → Medellín; two days in Yosemite). Invented, like DEMO_RATINGS.
+const DEMO_WHEN = {
+  57: ['2025-03-14', '14:00'], 48: ['2025-03-14', '16:00'], 55: ['2025-03-14', '17:45'], 22: ['2025-03-14', '22:00'],
+  21: ['2025-03-15', '12:30'], 20: ['2025-03-15', '21:30'], 59: ['2025-03-15', '23:30'],
+  53: ['2025-03-16', '11:00'],
+  58: ['2025-03-17', '15:00'], 29: ['2025-03-17', '19:30'],
+  35: ['2025-03-18', '10:00'], 36: ['2025-03-18', '13:00'], 30: ['2025-03-18', '16:00'], 34: ['2025-03-18', '20:00'],
+  32: ['2025-03-19', '20:30'],
+  62: ['2023-07-08', '15:00'], 68: ['2023-07-08', '17:00'], 69: ['2023-07-08', '18:00'], 65: ['2023-07-08', '19:30'],
+  60: ['2023-07-09', '08:00'], 66: ['2023-07-09', '15:00'], 63: ['2023-07-09', '19:00'],
+};
+
 // ══════════════════ LIVE STATE (populated by the demo, an import, or a shared link) ══════════════════
 let TRIPS = {};
 let places = [];
 let ratings = {};
 let isDemo = false;
 // loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
-const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null };
+const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true };
 
 // ══════════════════ SAVED MAPS ══════════════════
 // The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
@@ -226,6 +239,7 @@ function initMap() {
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
     maxZoom: 19, className: 'osm-tiles',
   }).addTo(map);
+  addRouteControl();
   rebuildMarkers();
 }
 
@@ -266,13 +280,16 @@ function makeIcon(p) {
   const r = ratings[p.id];
   const faded = r.visited === 'skipped';
   const editing = state.editingId === p.id;
+  const it = itin.byId[p.id];
+  const badge = (it && routeVisible())
+    ? `<div class="pin-stop" style="background:${it.color}">${it.stop}</div>` : '';
   return L.divIcon({
     className: editing ? 'pin-editing' : '',
-    html: `<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
+    html: `<div style="position:relative;width:28px;height:28px;">${badge}<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
       background:${faded ? '#ccc' : cat.color};border:2.5px solid white;
       box-shadow:0 2px 8px rgba(0,0,0,${faded ? 0.1 : 0.28})${editing ? ',0 0 0 4px rgba(232,82,10,.45)' : ''};
       display:flex;align-items:center;justify-content:center;cursor:${editing ? 'grab' : 'pointer'};">
-      <span style="transform:rotate(45deg);font-size:12px;line-height:1;">${cat.icon}</span></div>`,
+      <span style="transform:rotate(45deg);font-size:12px;line-height:1;">${cat.icon}</span></div></div>`,
     iconSize: [28, 28], iconAnchor: [14, 28], popupAnchor: [0, -30],
   });
 }
@@ -307,7 +324,8 @@ function popupHtml(p) {
     : '';
   const badge = r.visited === 'went' ? ' · <span style="color:#16a34a;">visited</span>'
              : r.visited === 'skipped' ? ' · <span style="color:#94a3b8;">skipped</span>' : '';
-  const when = fmtWhen(r) ? `<div style="font-size:11px;color:#777;margin-top:3px;">📅 ${escapeHtml(fmtWhen(r))}</div>` : '';
+  const it = itin.byId[p.id];
+  const when = fmtWhen(r) ? `<div style="font-size:11px;color:#777;margin-top:3px;">📅 ${it ? `<b style="color:${it.color}">Day ${it.day} · stop ${it.stop}</b> · ` : ''}${escapeHtml(fmtWhen(r))}</div>` : '';
   return `<div style="font-family:-apple-system,sans-serif;min-width:150px;max-width:230px;">
     <div style="font-weight:700;font-size:13px;margin-bottom:2px;">${escapeHtml(p.name)}</div>
     <div style="font-size:11px;color:#999;">${escapeHtml(CATS[p.cat]?.label || '')} · ${escapeHtml(TRIPS[p.trip]?.label || '')}${badge}</div>
@@ -338,6 +356,122 @@ function catCounts() {
   return c;
 }
 
+// ══════════════════ ITINERARY + ROUTE ══════════════════
+// A trip's "stops" are its dated, not-skipped places in visit order (date, then time, then the
+// order they were added). Each date is a day: Day N counts from the trip's start date when it has
+// one, otherwise from the first dated stop. Days get their own color; stops are numbered per day.
+// The route is straight lines between consecutive stops (road routing would cost money).
+const DAY_COLORS = ['#e8520a', '#2563eb', '#16a34a', '#9333ea', '#db2777', '#0891b2', '#ca8a04', '#475569'];
+const LONG_JUMP_M = 100000;   // > 100 km between stops reads as a flight/long drive → dashed
+let itin = { byId: {}, trips: {} };
+let routeLayer = null, routeCtlBtn = null;
+
+function daysBetween(a, b) {
+  const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+}
+
+function computeItinerary() {
+  const byId = {}, trips = {};
+  const order = new Map(places.map((p, i) => [p.id, i]));
+  Object.keys(TRIPS).forEach(tk => {
+    const stops = places
+      .filter(p => p.trip === tk && ratings[p.id]?.date && ratings[p.id].visited !== 'skipped')
+      .sort((a, b) => whenKey(a).localeCompare(whenKey(b)) || order.get(a.id) - order.get(b.id));
+    if (!stops.length) return;
+    const start = TRIPS[tk].startDate;
+    const dates = [...new Set(stops.map(p => ratings[p.id].date))];
+    const dayNum = d => {
+      const fromStart = start ? daysBetween(start, d) + 1 : 0;
+      return fromStart >= 1 ? fromStart : dates.indexOf(d) + 1;
+    };
+    let lastDate = null, stopN = 0;
+    stops.forEach(p => {
+      const d = ratings[p.id].date;
+      if (d !== lastDate) { stopN = 0; lastDate = d; }
+      stopN++;
+      const day = dayNum(d);
+      byId[p.id] = { day, stop: stopN, date: d, color: DAY_COLORS[(day - 1) % DAY_COLORS.length] };
+    });
+    trips[tk] = stops;
+  });
+  return { byId, trips };
+}
+
+// The route only makes sense when every stop is on the map — hide it while filtering.
+function routeVisible() {
+  return state.showRoute && state.cat === 'all' && !state.query.trim();
+}
+function routeTripsInScope() {
+  return Object.keys(itin.trips).filter(tk => state.trip === 'all' || state.trip === tk);
+}
+
+function drawRoute() {
+  if (!routeLayer) routeLayer = L.layerGroup().addTo(map);
+  routeLayer.clearLayers();
+  const inScope = routeTripsInScope();
+  const hasRoute = inScope.some(tk => itin.trips[tk].length > 1);
+
+  if (routeCtlBtn) {
+    routeCtlBtn.style.display = hasRoute ? '' : 'none';
+    const filtering = state.cat !== 'all' || !!state.query.trim();
+    routeCtlBtn.classList.toggle('on', state.showRoute && !filtering);
+    routeCtlBtn.disabled = filtering;
+    routeCtlBtn.textContent = filtering ? 'Route hidden while filtering' : (state.showRoute ? '↝ Route on' : '↝ Route off');
+  }
+  if (!hasRoute || !routeVisible()) return;
+
+  inScope.forEach(tk => {
+    const stops = itin.trips[tk];
+    for (let i = 1; i < stops.length; i++) {
+      const a = stops[i - 1], b = stops[i];
+      const A = L.latLng(a.lat, a.lng), B = L.latLng(b.lat, b.lng);
+      const sameDay = itin.byId[a.id].date === itin.byId[b.id].date;
+      const dist = A.distanceTo(B);
+      // Long jumps (flights, long drives) are dashed in the arriving day's color; short overnight
+      // hops to the next day are dotted gray; same-day legs are solid in the day's color.
+      const long = dist > LONG_JUMP_M;
+      const color = (sameDay || long) ? itin.byId[b.id].color : '#9ca3af';
+      const dash = long ? '10 8' : (!sameDay ? '2 7' : null);
+      L.polyline([A, B], {
+        color, weight: (sameDay || long) ? 3 : 2, opacity: (sameDay || long) ? 0.8 : 0.7, dashArray: dash,
+        interactive: false, lineCap: 'round',
+      }).addTo(routeLayer);
+      if (dist < 40) continue;   // same spot — no room for an arrow
+      // Direction in projected (screen) space is the same at every zoom level, so compute it once.
+      const pa = map.project(A, 10), pb = map.project(B, 10);
+      const deg = Math.atan2(pb.y - pa.y, pb.x - pa.x) * 180 / Math.PI;
+      const mid = map.unproject(pa.add(pb).divideBy(2), 10);
+      L.marker(mid, {
+        icon: L.divIcon({ className: 'route-arrow', iconSize: [14, 14], iconAnchor: [7, 7],
+          html: `<div class="ra" style="transform:rotate(${deg.toFixed(1)}deg);border-left-color:${color}"></div>` }),
+        interactive: false, keyboard: false, zIndexOffset: -1000,
+      }).addTo(routeLayer);
+    }
+  });
+}
+
+function addRouteControl() {
+  const RouteCtl = L.Control.extend({
+    onAdd() {
+      const b = L.DomUtil.create('button', 'route-toggle');
+      b.type = 'button';
+      L.DomEvent.disableClickPropagation(b);
+      b.addEventListener('click', () => { state.showRoute = !state.showRoute; render(); });
+      routeCtlBtn = b;
+      return b;
+    },
+  });
+  new RouteCtl({ position: 'topright' }).addTo(map);
+}
+
+function fitDay(date, tripKey) {
+  const pts = places.filter(p => ratings[p.id]?.date === date && (!tripKey || p.trip === tripKey)).map(p => [p.lat, p.lng]);
+  if (!pts.length) return;
+  if (pts.length === 1) map.setView(pts[0], 15, { animate: true });
+  else map.fitBounds(pts, { padding: [60, 60], maxZoom: 15, animate: true });
+}
+
 // ══════════════════ RENDER ══════════════════
 function renderTripTabs() {
   const tabs = [{ key: 'all', label: 'All Trips', color: '#1a1a1a', emoji: '' }]
@@ -363,6 +497,7 @@ function renderFilters() {
 function whenKey(p) { const r = ratings[p.id]; return (r.date || '9999-12-31') + 'T' + (r.time || '99:99'); }
 
 function render() {
+  itin = computeItinerary();
   const show = visible();
   const showIds = new Set(show.map(p => p.id));
   const canEdit = !state.viewer;
@@ -378,6 +513,7 @@ function render() {
     if (m.dragging) { m.dragging.disable(); if (canEdit && state.editingId === p.id && inView) m.dragging.enable(); }
     if (m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(p));
   });
+  drawRoute();
 
   if (state.viewer) {
     document.getElementById('stats').textContent = `${show.length} places visited`;
@@ -402,12 +538,24 @@ function render() {
       const sorted = show.map((p, i) => ({ p, i }))
         .sort((a, b) => whenKey(a.p).localeCompare(whenKey(b.p)) || a.i - b.i)
         .map(x => x.p);
-      let lastDate;
+      let lastKey;
       sorted.forEach(p => {
         const d = ratings[p.id].date || '';
-        if (d !== lastDate) {
-          html += `<div class="day-head">${d ? escapeHtml(fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })) : 'Unscheduled'}</div>`;
-          lastDate = d;
+        const key = d ? p.trip + '|' + d : '';
+        if (key !== lastKey) {
+          if (d) {
+            const sib = sorted.find(x => x.trip === p.trip && ratings[x.id].date === d && itin.byId[x.id]);
+            const it = sib ? itin.byId[sib.id] : null;
+            const n = sorted.filter(x => ratings[x.id].date === d && x.trip === p.trip).length;
+            html += `<button type="button" class="day-head dated" data-date="${escapeHtml(d)}" data-trip="${escapeHtml(p.trip)}" title="Zoom the map to this day">
+                <span class="day-dot" style="background:${it ? it.color : '#ccc'}"></span>
+                ${it ? `Day ${it.day} · ` : ''}${escapeHtml(fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' }))}
+                <span class="day-count">${n} place${n === 1 ? '' : 's'}</span>
+              </button>`;
+          } else {
+            html += '<div class="day-head">Unscheduled</div>';
+          }
+          lastKey = key;
         }
         html += cardHtml(p, canEdit);
       });
@@ -489,6 +637,7 @@ function cardHtml(p, canEdit) {
     <div class="place-card ${active ? 'highlighted' : ''} ${editing ? 'editing' : ''}" id="card-${p.id}" onclick="selectCard(${p.id})">
       <div class="card-top">
         <span class="cat-icon">${CATS[p.cat]?.icon || '📍'}</span>
+        ${itin.byId[p.id] ? `<span class="stop-badge" style="background:${itin.byId[p.id].color}" title="Day ${itin.byId[p.id].day}, stop ${itin.byId[p.id].stop}">${itin.byId[p.id].stop}</span>` : ''}
         <span class="card-name">${escapeHtml(p.name)}</span>
         <div class="trip-dot" style="background:${safeColor(trip.color)}" title="${escapeHtml(trip.label || '')}"></div>
         ${editBtn}
@@ -595,6 +744,10 @@ document.getElementById('tripTabs').addEventListener('click', e => {
   state.trip = b.dataset.trip; state.cat = 'all'; state.activeId = null;
   renderTripTabs(); fitTrip(state.trip); render();
 });
+document.getElementById('placeList').addEventListener('click', e => {
+  const h = e.target.closest('.day-head.dated'); if (!h) return;
+  fitDay(h.dataset.date, h.dataset.trip);
+});
 document.getElementById('filters').addEventListener('click', e => {
   const b = e.target.closest('.filter-chip'); if (!b) return;
   state.cat = b.dataset.cat; state.activeId = null; render();
@@ -667,6 +820,8 @@ function enterDemo({ push = true } = {}) {
     ratings[p.id] = DEMO_RATINGS[p.id]
       ? { ...DEMO_RATINGS[p.id] }
       : { visited: null, rating: 0, comment: p.note || '' };
+    const w = DEMO_WHEN[p.id];
+    if (w) { ratings[p.id].date = w[0]; ratings[p.id].time = w[1]; }
   });
   isDemo = true;
   state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;

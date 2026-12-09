@@ -24,10 +24,13 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Server-side validation hardened (ids, trip keys, colors, dates) since saved values render in viewers' pages.
 - **Not done:** Turnstile on the search endpoints — Google Cloud quotas are the cost cap for now (README "Search costs"). Add Turnstile before promoting the site.
 
-### Phase 3 — Route & agenda
-- Order places by visit time; numbered pins; arrows between consecutive stops (straight lines — road routing costs money).
-- Per-day colors, dashed lines for long jumps (flights), "Show route" toggle.
-- "Day 1 / Day 2" itinerary view in the sidebar, also for viewers.
+### ✅ Phase 3 — Route & agenda (shipped Dec 2026)
+- Dated, not-skipped places become the trip's stops in visit order (date → time → order added); numbered per day on pins and cards.
+- Straight-line legs with direction arrows (road routing would cost money); each day has its own color; next-day hops are dotted gray; jumps > 100 km (flights, long drives) are dashed.
+- "Route on/off" map toggle; the route hides while a category/text filter is active (it would skip stops).
+- Sidebar day headers: "Day N · date · n places" (Day N counts from the trip start date), click to zoom to that day. Same for viewers.
+- Demo has invented visit dates so it shows a route (Bogotá → flight → Medellín; two days in Yosemite).
+- Ideas not done: animated "play the trip", per-day filter chips, a printable itinerary.
 
 ### Phase 4 — Photos per place
 - Client-side resize/compress (~1600px WebP) before upload; store in Cloudflare R2 (10 GB free, no egress fees). Up to 10 per place.

@@ -570,3 +570,33 @@ body.can-add .trip-edit-btn { display: inline-block; }
   .trip-edit-btn .lbl { display: none; }
   .add-wrap { padding: 10px 12px 2px; }
 }
+
+/* ═══════════ v2 Phase 3: route + itinerary ═══════════ */
+.route-toggle {
+  border: none; border-radius: 18px; padding: 7px 13px; font: 600 12.5px/1 -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #fff; color: #555; box-shadow: 0 1px 6px rgba(0,0,0,.18); cursor: pointer;
+}
+.route-toggle.on { background: #1a1a1a; color: #fff; }
+.route-toggle:disabled { cursor: default; color: #999; }
+.route-arrow { pointer-events: none; }
+.route-arrow .ra {
+  position: absolute; left: 2px; top: 1px; width: 0; height: 0;
+  border-top: 6px solid transparent; border-bottom: 6px solid transparent; border-left: 11px solid #e8520a;
+  transform-origin: 5px 6px; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff);
+}
+.pin-stop {
+  position: absolute; top: -9px; right: -11px; z-index: 2; min-width: 18px; height: 18px; padding: 0 4px;
+  border-radius: 9px; border: 1.5px solid #fff; color: #fff; font: 700 10.5px/15px -apple-system, sans-serif;
+  text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.25);
+}
+.day-head.dated {
+  display: flex; align-items: center; gap: 7px; width: 100%; border: none; background: none; cursor: pointer;
+  padding: 0; font-family: inherit; text-align: left; color: #6b6660;
+}
+.day-head.dated:hover { color: #1a1a1a; }
+.day-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.day-count { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; color: #b5afa7; }
+.stop-badge {
+  flex-shrink: 0; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; color: #fff;
+  font: 700 10.5px/18px -apple-system, sans-serif; text-align: center; margin-top: 1px;
+}
