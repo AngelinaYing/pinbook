@@ -15,6 +15,7 @@ Full product spec, phased framework (Discovery → Planning → Building → Pol
 - **Cloudflare Pages project:** `pinbook` (account: angelinayyt@gmail.com)
 - **KV namespaces:** `GEOCODE_CACHE` (CID → resolved place, shared/permanent cache) and `MAPS` (mapId → saved map JSON incl. `editTokenHash`) — ids are in `wrangler.toml`
 - **Place search:** `functions/api/places/*` + `functions/_lib/places.js` — Google Places Autocomplete + Essentials-only Place Details. Keep it cheap: never request Pro/Enterprise fields (e.g. `displayName`, rating, photos) in the details field mask; name comes from the suggestion. Cost caps live in Google Cloud quotas (README "Search costs").
+- **Photos:** R2 bucket `pinbook-photos` (binding `PHOTOS`), `functions/api/photos/*` + `functions/_lib/photos.js`. A place's `photos` is a list of 16-char ids; objects are `<mapId>/<id>` and `<mapId>/<id>_t`. The map PUT deletes objects whose ids disappeared — keep that diff working if you change how places are saved.
 - **Analytics Engine:** dataset `pinbook_events` (binding `EVENTS`) — usage counters, read with `scripts/stats.sh` (needs a gitignored `.stats.env`, see README)
 - **Secrets:** `GOOGLE_MAPS_KEY` lives as a Cloudflare Pages secret (production env) and in the user's local `.dev.vars` (gitignored). **Never** ask the user to paste it into chat — if it's needed for a shell command, pipe it from `.dev.vars` directly (see git log for the pattern used during setup) so it never enters your own output.
 

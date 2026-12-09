@@ -32,10 +32,12 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Demo has invented visit dates so it shows a route (Bogotá → flight → Medellín; two days in Yosemite).
 - Ideas not done: animated "play the trip", per-day filter chips, a printable itinerary.
 
-### Phase 4 — Photos per place
-- Client-side resize/compress (~1600px WebP) before upload; store in Cloudflare R2 (10 GB free, no egress fees). Up to 10 per place.
-- Gallery in the place card + map popup, visible to viewers.
-- Setup note: enabling R2 may require adding a payment method in Cloudflare even on the free tier.
+### ✅ Phase 4 — Photos per place (shipped Dec 2026)
+- Up to 10 photos per visited place (300 per map). The browser shrinks each one before upload — JPEG ≤1600px (~100–400 KB) plus a ≤400px thumbnail — which also strips EXIF/GPS. JPEG rather than WebP because Safari can't encode WebP from a canvas.
+- Stored in R2 (`PHOTOS` binding, bucket `pinbook-photos`); served by `/api/photos/<map>/<id>.jpg` with year-long caching. Server checks the edit token, sizes, and that files really are JPEGs.
+- Thumbnail strip on cards, first photo in the pin popup, full-screen viewer (arrows / swipe / Esc). Viewers see photos of visited places.
+- Removing a photo or deleting its place deletes it from R2 on the next save.
+- Not done: captions, reordering, a cover photo per trip, HEIC in Chrome (Safari/iPhone convert automatically).
 
 ### Phase 5 — Google Maps import (the add-on)
 - Accept the Takeout `.zip` directly; pick which saved lists become trips (this delivers multi-trip maps).
@@ -50,11 +52,12 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 ## Known limitations
 
 - **No accounts (by design).** Losing both the browser's `localStorage` and the private edit link means losing edit access (the share link keeps working). The share modal tells users to bookmark the edit link.
-- **Last write wins** if the same map is edited in two tabs/devices at once. No conflict detection yet.
+- **Last write wins** if the same map is edited in two tabs/devices at once. No conflict detection yet. With photos this matters more: a stale tab's save can remove (and so delete) photos added in another tab.
+- **Photo abuse:** anyone can create a map and upload up to 300 photos to it. R2's free tier is 10 GB; add Turnstile / per-IP limits before promoting the site.
 - **Local dev in a OneDrive folder:** `wrangler pages dev` keeps its local KV in `.wrangler/` (SQLite). OneDrive sync can briefly lock those files → occasional `SQLITE_IOERR` 500s locally (the app retries saves). Production is unaffected.
 - **KV free-plan write cap (~1,000/day, account-wide).** Debounced autosave keeps usage low; move maps to D1 if traffic grows.
 - **Basemap on OpenStreetMap's volunteer tile servers.** Fine for light traffic per their policy; switch to a keyed provider (MapTiler/Stadia/CARTO key) before any real launch.
-- **No rate limiting** on `/api/import`, `/api/maps`, `/api/event`, `/api/places/*` (beyond a same-origin check and Google-side quotas). Add Turnstile / a Cloudflare rate-limiting rule before promoting the site.
+- **No rate limiting** on `/api/import`, `/api/maps`, `/api/event`, `/api/places/*`, `/api/photos` (beyond a same-origin check and Google-side quotas). Add Turnstile / a Cloudflare rate-limiting rule before promoting the site.
 - **No expiration / deletion** of saved maps. "Remove" in My trips only forgets the map in this browser.
 - **Maps created before Phase 1** have no edit token, so they stay read-only forever.
 - **CSV edge cases** — the pipeline assumes clean Takeout "Saved" CSVs; non-English locales and unusual list layouts are untested.

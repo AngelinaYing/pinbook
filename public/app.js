@@ -115,7 +115,7 @@ let places = [];
 let ratings = {};
 let isDemo = false;
 // loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
-const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true };
+const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null };
 
 // ══════════════════ SAVED MAPS ══════════════════
 // The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
@@ -326,8 +326,10 @@ function popupHtml(p) {
              : r.visited === 'skipped' ? ' · <span style="color:#94a3b8;">skipped</span>' : '';
   const it = itin.byId[p.id];
   const when = fmtWhen(r) ? `<div style="font-size:11px;color:#777;margin-top:3px;">📅 ${it ? `<b style="color:${it.color}">Day ${it.day} · stop ${it.stop}</b> · ` : ''}${escapeHtml(fmtWhen(r))}</div>` : '';
+  const ph = (r.photos || []).length && state.mapId
+    ? `<img class="popup-photo" src="${photoUrl(r.photos[0], true)}" alt="" onclick="openLightbox(event,${p.id},0)">` : '';
   return `<div style="font-family:-apple-system,sans-serif;min-width:150px;max-width:230px;">
-    <div style="font-weight:700;font-size:13px;margin-bottom:2px;">${escapeHtml(p.name)}</div>
+    ${ph}<div style="font-weight:700;font-size:13px;margin-bottom:2px;">${escapeHtml(p.name)}</div>
     <div style="font-size:11px;color:#999;">${escapeHtml(CATS[p.cat]?.label || '')} · ${escapeHtml(TRIPS[p.trip]?.label || '')}${badge}</div>
     ${when}${stars}${comment}
   </div>`;
@@ -470,6 +472,163 @@ function fitDay(date, tripKey) {
   if (!pts.length) return;
   if (pts.length === 1) map.setView(pts[0], 15, { animate: true });
   else map.fitBounds(pts, { padding: [60, 60], maxZoom: 15, animate: true });
+}
+
+// ══════════════════ PHOTOS ══════════════════
+// Up to 10 photos per visited place. Each photo is shrunk here before upload (≤1600px JPEG plus a
+// ≤400px thumbnail) — that keeps storage tiny and the re-encode strips EXIF, so GPS/camera data
+// never leaves the device. The server returns an id; the place's `photos` list is saved with the map.
+const MAX_PHOTOS = 10;
+const uploading = {};   // placeId → photos still uploading (shows placeholder tiles)
+
+function photoUrl(photoId, thumb) {
+  return `/api/photos/${encodeURIComponent(state.mapId)}/${encodeURIComponent(photoId)}${thumb ? '_t' : ''}.jpg`;
+}
+
+async function decodeImage(file) {
+  try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch {}
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function encodeJpeg(src, maxEdge, quality) {
+  const w0 = src.width, h0 = src.height;
+  const scale = Math.min(1, maxEdge / Math.max(w0, h0));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w0 * scale); c.height = Math.round(h0 * scale);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);   // transparent PNGs → white, not black
+  ctx.drawImage(src, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('encode')), 'image/jpeg', quality));
+}
+
+async function shrinkPhoto(file) {
+  let img;
+  try { img = await decodeImage(file); }
+  catch { throw new Error(/heic|heif/i.test(file.type + file.name) ? "This browser can't open HEIC photos — try Safari, or export as JPEG." : "Couldn't read that image."); }
+  let full = await encodeJpeg(img, 1600, 0.82);
+  if (full.size > 1_400_000) full = await encodeJpeg(img, 1400, 0.7);
+  const thumb = await encodeJpeg(img, 400, 0.75);
+  if (img.close) img.close();
+  return { full, thumb };
+}
+
+async function addPhotos(placeId, fileList) {
+  if (!current || state.viewer) return;
+  const r = ratings[placeId];
+  const target = current;
+  const room = MAX_PHOTOS - (r.photos || []).length - (uploading[placeId] || 0);
+  const files = [...fileList].filter(f => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
+  if (!files.length) return;
+  if (room <= 0) { showToast(`A place can have up to ${MAX_PHOTOS} photos.`); return; }
+  if (files.length > room) showToast(`Only adding ${room} — a place can have up to ${MAX_PHOTOS} photos.`);
+  const batch = files.slice(0, room);
+  uploading[placeId] = (uploading[placeId] || 0) + batch.length;
+  render();
+  for (const file of batch) {
+    try {
+      const { full, thumb } = await shrinkPhoto(file);
+      const fd = new FormData();
+      fd.append('full', full, 'full.jpg');
+      fd.append('thumb', thumb, 'thumb.jpg');
+      const res = await fetch('/api/photos?map=' + encodeURIComponent(target.id), {
+        method: 'POST', headers: { 'X-Edit-Token': target.token }, body: fd,
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok || !out.id) throw new Error(out.error || 'Upload failed — check your connection.');
+      if (current !== target || !ratings[placeId]) continue;   // switched maps or deleted the place meanwhile
+      ratings[placeId].photos = [...(ratings[placeId].photos || []), out.id];
+      markDirty();
+    } catch (e) {
+      showToast(e.message || 'Upload failed.');
+    } finally {
+      uploading[placeId] = Math.max(0, (uploading[placeId] || 1) - 1);
+      if (current === target) render();
+    }
+  }
+}
+
+function removePhoto(e, placeId, photoId) {
+  e.stopPropagation();
+  if (!confirm('Remove this photo?')) return;
+  const r = ratings[placeId];
+  r.photos = (r.photos || []).filter(id => id !== photoId);
+  markDirty();
+  render();
+}
+
+function photoStripHtml(p, canEdit) {
+  const r = ratings[p.id];
+  const ids = r.photos || [];
+  const busy = (canEdit && uploading[p.id]) || 0;
+  const canAdd = canEdit && current && r.visited === 'went';
+  if (!ids.length && !busy && !canAdd) return '';
+  const thumbs = ids.map((id, i) => `
+    <div class="ph">
+      <img src="${photoUrl(id, true)}" alt="" loading="lazy" onclick="openLightbox(event,${p.id},${i})">
+      ${canEdit ? `<button class="ph-x" onclick="removePhoto(event,${p.id},'${id}')" title="Remove photo" aria-label="Remove photo">×</button>` : ''}
+    </div>`).join('');
+  const pending = Array.from({ length: busy }, () => '<div class="ph ph-loading"><span></span></div>').join('');
+  const room = MAX_PHOTOS - ids.length - busy;
+  const add = canAdd && room > 0 ? `
+    <label class="ph-add${ids.length || busy ? '' : ' wide'}" onclick="event.stopPropagation()" title="Add photos">
+      <input type="file" accept="image/*" multiple onchange="addPhotos(${p.id}, this.files); this.value=''">
+      📷${ids.length || busy ? '' : ' Add photos'}
+    </label>` : '';
+  return `<div class="photo-strip" onclick="event.stopPropagation()">${thumbs}${pending}${add}</div>`;
+}
+
+// Full-screen viewer: arrows / swipe to move, Esc or backdrop to close.
+let lb = null;   // { placeId, i }
+function openLightbox(e, placeId, i) {
+  if (e) e.stopPropagation();
+  lb = { placeId, i };
+  document.getElementById('lightbox').classList.add('open');
+  showLightbox();
+}
+function showLightbox() {
+  const p = places.find(x => x.id === lb.placeId);
+  const ids = ratings[lb.placeId]?.photos || [];
+  if (!p || !ids.length) return closeLightbox();
+  lb.i = (lb.i + ids.length) % ids.length;
+  document.getElementById('lbImg').src = photoUrl(ids[lb.i], false);
+  document.getElementById('lbCap').textContent = `${p.name}${ids.length > 1 ? ` · ${lb.i + 1} / ${ids.length}` : ''}`;
+  document.querySelectorAll('.lb-nav').forEach(b => { b.style.display = ids.length > 1 ? '' : 'none'; });
+}
+function stepLightbox(d, e) { if (e) e.stopPropagation(); if (!lb) return; lb.i += d; showLightbox(); }
+function closeLightbox() {
+  lb = null;
+  document.getElementById('lightbox').classList.remove('open');
+  document.getElementById('lbImg').removeAttribute('src');
+}
+document.addEventListener('keydown', e => {
+  if (!lb) return;
+  if (e.key === 'Escape') closeLightbox();
+  else if (e.key === 'ArrowRight') stepLightbox(1);
+  else if (e.key === 'ArrowLeft') stepLightbox(-1);
+});
+(() => {
+  let x0 = null;
+  const el = document.getElementById('lightbox');
+  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (x0 === null) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 40) stepLightbox(dx < 0 ? 1 : -1);
+  });
+})();
+
+let toastTimer = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
 }
 
 // ══════════════════ RENDER ══════════════════
@@ -645,6 +804,7 @@ function cardHtml(p, canEdit) {
       ${when}
       ${actions}
       ${body}
+      ${photoStripHtml(p, canEdit)}
       ${editPanel}
     </div>`;
 }
@@ -707,7 +867,8 @@ function setCat(id, cat) {
 function deletePlace(id) {
   if (state.viewer) return;
   const p = places.find(x => x.id === id);
-  if (!p || !confirm(`Delete "${p.name}" from this trip?`)) return;
+  const n = (ratings[id]?.photos || []).length;
+  if (!p || !confirm(`Delete "${p.name}" from this trip?${n ? ` Its ${n} photo${n === 1 ? '' : 's'} will be deleted too.` : ''}`)) return;
   places = places.filter(x => x.id !== id);
   delete ratings[id];
   if (markers[id]) { map.removeLayer(markers[id]); delete markers[id]; }
@@ -824,6 +985,7 @@ function enterDemo({ push = true } = {}) {
     if (w) { ratings[p.id].date = w[0]; ratings[p.id].time = w[1]; }
   });
   isDemo = true;
+  state.mapId = null;
   state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
   state.loadedKey = 'demo';
   document.getElementById('searchInput').value = '';
@@ -886,11 +1048,12 @@ async function openMap(id, { asViewer = false, history: hist = 'replace' } = {})
 
 function splitPlaces(rawPlaces) {
   const ps = [], rs = {};
-  rawPlaces.forEach(({ visited, rating, comment, date, time, ...p }) => {
+  rawPlaces.forEach(({ visited, rating, comment, date, time, photos, ...p }) => {
     p.id = Number(p.id);   // ids end up in inline handlers — never let a string through
     if (!Number.isFinite(p.id)) return;
     ps.push(p);
-    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '', date: date || '', time: time || '' };
+    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '', date: date || '', time: time || '',
+      photos: Array.isArray(photos) ? photos.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{16}$/.test(x)) : [] };
   });
   return { ps, rs };
 }
@@ -900,6 +1063,7 @@ function loadOwnerData(id, token, data) {
   TRIPS = data.trips || {};
   places = ps; ratings = rs;
   current = { id, token, dirty: 0, saved: 0, inFlight: false };
+  state.mapId = id;
   upsertMyMap({ id, token, ...mapSummary(data), updatedAt: data.updatedAt });
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
@@ -915,6 +1079,7 @@ function loadViewerData(data, id) {
   TRIPS = data.trips || {};
   places = ps; ratings = rs;
   current = null;
+  state.mapId = id;
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
   state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;

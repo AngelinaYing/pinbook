@@ -18,3 +18,9 @@ id = "005f5338f369458da85141183db197eb"
 [[analytics_engine_datasets]]
 binding = "EVENTS"
 dataset = "pinbook_events"
+
+# PHOTOS: R2 bucket for place photos (<mapId>/<photoId> full, <photoId>_t thumbnail). Photos are
+# shrunk in the browser first, so each is ~150–400 KB. Free tier: 10 GB stored, no egress fees.
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "pinbook-photos"
