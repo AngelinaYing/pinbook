@@ -44,10 +44,11 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Geocode in batches from the browser with a progress bar. Today `/api/import` geocodes up to 300 rows sequentially in a single request — likely to hit the Workers free-plan subrequest cap (~50) on large uncached lists; untested, verify with `fixtures/takeout-2026-08-16.zip` → `Japan 2026.csv`.
 - Drop the required 2-letter region code (infer it).
 
-### Phase 6 — Sharing polish
-- Dynamic Open Graph / link-preview cards per map.
-- "Open in Google Maps" per place, "Top picks" view, 4★+ filter for friends.
-- Export map as image/PDF.
+### ✅ Phase 6 — Sharing polish (shipped Dec 2026)
+- Link-preview cards: `functions/index.js` fills the Open Graph / Twitter tags per shared map (trip name, "N places over N days · Top picks: …", a photo from the best-rated place with one, else `public/og.png`). Built from the viewer view, so unvisited places never leak. Map pages are `noindex`.
+- "Open in Google Maps" on each place (popup, viewer cards, selected owner card): by Place ID, then Takeout CID, then coordinates.
+- "★ Top picks" filter chip (visited + rated 4★+), combinable with a category.
+- Not done: export map as image/PDF; a per-map rendered map image for previews (would need a rendering service).
 
 ## Known limitations
 

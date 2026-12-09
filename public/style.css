@@ -652,3 +652,13 @@ body.can-add .trip-edit-btn { display: inline-block; }
   max-width: calc(100vw - 32px);
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ═══════════ v2 Phase 6: sharing polish ═══════════ */
+.card-gmaps, .popup-gmaps {
+  display: inline-block; margin-top: 8px; font-size: 12px; font-weight: 600; color: #2563eb; text-decoration: none;
+}
+.card-gmaps:hover, .popup-gmaps:hover { text-decoration: underline; }
+.leaflet-popup-content a.popup-gmaps { color: #2563eb; }
+.filter-chip.top-chip { color: #b45309; border-color: #fcd9a6; background: #fff8ec; }
+.filter-chip.top-chip.active { background: #f59e0b; border-color: #f59e0b; color: #fff; }
+.filter-chip.top-chip.active .chip-count { color: rgba(255,255,255,.85); }

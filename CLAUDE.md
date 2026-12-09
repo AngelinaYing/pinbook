@@ -15,6 +15,7 @@ Full product spec, phased framework (Discovery → Planning → Building → Pol
 - **Cloudflare Pages project:** `pinbook` (account: angelinayyt@gmail.com)
 - **KV namespaces:** `GEOCODE_CACHE` (CID → resolved place, shared/permanent cache) and `MAPS` (mapId → saved map JSON incl. `editTokenHash`) — ids are in `wrangler.toml`
 - **Place search:** `functions/api/places/*` + `functions/_lib/places.js` — Google Places Autocomplete + Essentials-only Place Details. Keep it cheap: never request Pro/Enterprise fields (e.g. `displayName`, rating, photos) in the details field mask; name comes from the suggestion. Cost caps live in Google Cloud quotas (README "Search costs").
+- **Link previews:** `functions/index.js` intercepts `GET /` and rewrites the meta tags in `public/index.html` (one KV read when `?m=` is present). If you change those tags in `index.html`, keep the selectors in `functions/index.js` in sync.
 - **Photos:** R2 bucket `pinbook-photos` (binding `PHOTOS`), `functions/api/photos/*` + `functions/_lib/photos.js`. A place's `photos` is a list of 16-char ids; objects are `<mapId>/<id>` and `<mapId>/<id>_t`. The map PUT deletes objects whose ids disappeared — keep that diff working if you change how places are saved.
 - **Analytics Engine:** dataset `pinbook_events` (binding `EVENTS`) — usage counters, read with `scripts/stats.sh` (needs a gitignored `.stats.env`, see README)
 - **Secrets:** `GOOGLE_MAPS_KEY` lives as a Cloudflare Pages secret (production env) and in the user's local `.dev.vars` (gitignored). **Never** ask the user to paste it into chat — if it's needed for a shell command, pipe it from `.dev.vars` directly (see git log for the pattern used during setup) so it never enters your own output.
@@ -43,6 +44,5 @@ Creating KV namespaces, setting secrets, deploying, or pushing to GitHub are all
 - **Basemap:** OpenStreetMap tiles (CARTO started requiring an API key in late 2026). OSM's tile policy is fine for light use — switch to a keyed provider before any real traffic.
 
 - `/api/import` and `/api/maps` are open, unauthenticated POST endpoints — no rate limiting. Fine for a portfolio-scale project, but flag it if traffic ever becomes a real concern (Google Places API costs could accumulate from abuse).
-- No Open Graph/Twitter meta tags — a shared Pinbook link has no rich preview card on social/iMessage. Cheap, high-value fix, see `ROADMAP.md`.
 
 Full run/change/deploy instructions: `README.md`. Full v2 idea list and known limitations: `ROADMAP.md`.

@@ -115,7 +115,7 @@ let places = [];
 let ratings = {};
 let isDemo = false;
 // loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
-const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null };
+const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null, top: false };
 
 // ══════════════════ SAVED MAPS ══════════════════
 // The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
@@ -332,6 +332,7 @@ function popupHtml(p) {
     ${ph}<div style="font-weight:700;font-size:13px;margin-bottom:2px;">${escapeHtml(p.name)}</div>
     <div style="font-size:11px;color:#999;">${escapeHtml(CATS[p.cat]?.label || '')} · ${escapeHtml(TRIPS[p.trip]?.label || '')}${badge}</div>
     ${when}${stars}${comment}
+    ${gmapsLink(p, 'popup-gmaps')}
   </div>`;
 }
 
@@ -348,9 +349,26 @@ function visible() {
   return places.filter(p =>
     (state.trip === 'all' || p.trip === state.trip) &&
     (state.cat === 'all' || p.cat === state.cat) &&
+    (!state.top || isTopPick(p)) &&
     (!q || p.name.toLowerCase().includes(q) || (p.note || '').toLowerCase().includes(q) || (ratings[p.id].comment || '').toLowerCase().includes(q))
   );
 }
+// "Top picks" = places you went and rated 4★ or more.
+function isTopPick(p) { const r = ratings[p.id]; return r?.visited === 'went' && r.rating >= 4; }
+
+// Link that opens the place in Google Maps: by Place ID (added via search), by CID (imported from
+// Takeout), or by coordinates as a fallback. Values are checked before going into the URL.
+function gmapsUrl(p) {
+  if (typeof p.placeId === 'string' && /^[A-Za-z0-9_-]{10,300}$/.test(p.placeId)) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.name)}&query_place_id=${encodeURIComponent(p.placeId)}`;
+  }
+  if (/^\d{1,25}$/.test(String(p.cid || ''))) return `https://maps.google.com/?cid=${p.cid}`;
+  return `https://www.google.com/maps/search/?api=1&query=${Number(p.lat).toFixed(6)},${Number(p.lng).toFixed(6)}`;
+}
+function gmapsLink(p, cls) {
+  return `<a class="${cls}" href="${escapeHtml(gmapsUrl(p))}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Open in Google Maps ↗</a>`;
+}
+
 function catCounts() {
   const scope = places.filter(p => state.trip === 'all' || p.trip === state.trip);
   const c = { all: scope.length };
@@ -402,7 +420,7 @@ function computeItinerary() {
 
 // The route only makes sense when every stop is on the map — hide it while filtering.
 function routeVisible() {
-  return state.showRoute && state.cat === 'all' && !state.query.trim();
+  return state.showRoute && state.cat === 'all' && !state.top && !state.query.trim();
 }
 function routeTripsInScope() {
   return Object.keys(itin.trips).filter(tk => state.trip === 'all' || state.trip === tk);
@@ -416,7 +434,7 @@ function drawRoute() {
 
   if (routeCtlBtn) {
     routeCtlBtn.style.display = hasRoute ? '' : 'none';
-    const filtering = state.cat !== 'all' || !!state.query.trim();
+    const filtering = state.cat !== 'all' || state.top || !!state.query.trim();
     routeCtlBtn.classList.toggle('on', state.showRoute && !filtering);
     routeCtlBtn.disabled = filtering;
     routeCtlBtn.textContent = filtering ? 'Route hidden while filtering' : (state.showRoute ? '↝ Route on' : '↝ Route off');
@@ -646,10 +664,16 @@ function renderFilters() {
   const cats = Object.keys(CATS).filter(c => counts[c]);
   const chips = [{ key: 'all', label: 'All', icon: '' }]
     .concat(cats.map(c => ({ key: c, label: CATS[c].label, icon: CATS[c].icon })));
-  document.getElementById('filters').innerHTML = chips.map(c => {
-    const active = state.cat === c.key;
+  const topN = places.filter(p => (state.trip === 'all' || p.trip === state.trip) && isTopPick(p)).length;
+  if (!topN && state.top) state.top = false;
+  const html = chips.map(c => {
+    const active = state.cat === c.key && !(c.key === 'all' && state.top);
     return `<button class="filter-chip ${active ? 'active' : ''}" data-cat="${c.key}">${c.icon ? c.icon + ' ' : ''}${c.label} <span class="chip-count">${counts[c.key] || 0}</span></button>`;
-  }).join('');
+  });
+  if (topN) {
+    html.splice(1, 0, `<button class="filter-chip top-chip ${state.top ? 'active' : ''}" data-top="1" title="Places rated 4★ or more">★ Top picks <span class="chip-count">${topN}</span></button>`);
+  }
+  document.getElementById('filters').innerHTML = html.join('');
 }
 
 // Sort key for the agenda: dated places by date then time; undated last, in the order added.
@@ -805,6 +829,7 @@ function cardHtml(p, canEdit) {
       ${actions}
       ${body}
       ${photoStripHtml(p, canEdit)}
+      ${active || !canEdit ? gmapsLink(p, 'card-gmaps') : ''}
       ${editPanel}
     </div>`;
 }
@@ -902,7 +927,7 @@ function renderTaste() {
 // ══════════════════ LISTENERS (delegated) ══════════════════
 document.getElementById('tripTabs').addEventListener('click', e => {
   const b = e.target.closest('.trip-tab'); if (!b) return;
-  state.trip = b.dataset.trip; state.cat = 'all'; state.activeId = null;
+  state.trip = b.dataset.trip; state.cat = 'all'; state.top = false; state.activeId = null;
   renderTripTabs(); fitTrip(state.trip); render();
 });
 document.getElementById('placeList').addEventListener('click', e => {
@@ -911,7 +936,9 @@ document.getElementById('placeList').addEventListener('click', e => {
 });
 document.getElementById('filters').addEventListener('click', e => {
   const b = e.target.closest('.filter-chip'); if (!b) return;
-  state.cat = b.dataset.cat; state.activeId = null; render();
+  if (b.dataset.top) state.top = !state.top;          // combines with a category
+  else { state.cat = b.dataset.cat; if (b.dataset.cat === 'all') state.top = false; }
+  state.activeId = null; render();
 });
 document.getElementById('searchInput').addEventListener('input', e => {
   state.query = e.target.value; state.activeId = null; render();
@@ -986,7 +1013,7 @@ function enterDemo({ push = true } = {}) {
   });
   isDemo = true;
   state.mapId = null;
-  state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
   state.loadedKey = 'demo';
   document.getElementById('searchInput').value = '';
   showApp();
@@ -1067,7 +1094,7 @@ function loadOwnerData(id, token, data) {
   upsertMyMap({ id, token, ...mapSummary(data), updatedAt: data.updatedAt });
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
-  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = false; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   state.loadedKey = 'map:' + id;
   document.getElementById('searchInput').value = '';
@@ -1082,7 +1109,7 @@ function loadViewerData(data, id) {
   state.mapId = id;
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
-  state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = true; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   state.loadedKey = 'map:' + id;
   document.getElementById('searchInput').value = '';
@@ -1228,7 +1255,7 @@ function addPlace(d) {
   places.push(p);
   ratings[id] = { visited: 'went', rating: 0, comment: '', date: defaultDate(trip), time: '' };
   createMarker(p);
-  state.cat = 'all'; state.query = ''; document.getElementById('searchInput').value = '';
+  state.cat = 'all'; state.top = false; state.query = ''; document.getElementById('searchInput').value = '';
   state.activeId = id; state.editingId = null;
   map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14), { animate: true });
   render();
@@ -1699,7 +1726,7 @@ async function confirmImport() {
   lsSet(lsCopyKey(out.id), { data: payload, localAt: Date.now(), synced: true });
 
   isDemo = false;
-  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = false; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = trip;
   state.loadedKey = 'map:' + out.id;
   document.getElementById('searchInput').value = '';
