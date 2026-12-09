@@ -492,6 +492,82 @@ function fitDay(date, tripKey) {
   else map.fitBounds(pts, { padding: [60, 60], maxZoom: 15, animate: true });
 }
 
+// ══════════════════ BOT CHECK (Turnstile) ══════════════════
+// Creating a trip, importing, searching places and uploading photos need a short-lived "pass".
+// We get one by solving Cloudflare Turnstile once (usually invisible — it only shows a checkbox
+// when Cloudflare wants an interaction) and redeeming the token at /api/verify. The pass lasts
+// ~2 hours and is kept in localStorage. See functions/_lib/turnstile.js.
+const PASS_KEY = 'pinbook.pass.v1';
+let passPromise = null;
+let turnstileReady = null;
+let cancelCheck = null;   // set while a challenge is showing; the overlay's Cancel calls it
+
+function storedPass() {
+  const p = lsGet(PASS_KEY, null);
+  return p && p.pass && p.expiresAt > Date.now() + 60_000 ? p.pass : null;
+}
+
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (turnstileReady) return turnstileReady;
+  turnstileReady = new Promise((resolve, reject) => {
+    window.onTurnstileLoad = () => resolve(window.turnstile);
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
+    s.async = true; s.defer = true;
+    s.onerror = () => { turnstileReady = null; reject(new Error("Couldn't load the bot check — check your connection, or allow challenges.cloudflare.com if you use a blocker.")); };
+    document.head.appendChild(s);
+  });
+  return turnstileReady;
+}
+
+function getPass() {
+  const have = storedPass();
+  if (have) return Promise.resolve(have);
+  if (passPromise) return passPromise;
+  passPromise = (async () => {
+    const sitekey = document.querySelector('meta[name="turnstile-sitekey"]')?.content;
+    if (!sitekey) throw new Error("The bot check isn't configured.");
+    const ts = await loadTurnstile();
+    const overlay = document.getElementById('tsOverlay');
+    const box = document.getElementById('tsBox');
+    box.innerHTML = '';
+    const token = await new Promise((resolve, reject) => {
+      cancelCheck = () => { overlay.classList.remove('open'); ts.remove(id); reject(new Error('Bot check cancelled.')); };
+      const id = ts.render(box, {
+        sitekey, action: 'pass', appearance: 'interaction-only',
+        'before-interactive-callback': () => overlay.classList.add('open'),
+        callback: t => { overlay.classList.remove('open'); ts.remove(id); resolve(t); },
+        'error-callback': () => { overlay.classList.remove('open'); ts.remove(id); reject(new Error("Couldn't complete the bot check. Please try again.")); return true; },
+        'expired-callback': () => ts.reset(id),
+      });
+    });
+    const res = await fetch('/api/verify', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.pass) throw new Error(out.error || "Couldn't verify you're human. Please try again.");
+    lsSet(PASS_KEY, { pass: out.pass, expiresAt: out.expiresAt });
+    return out.pass;
+  })().finally(() => { passPromise = null; cancelCheck = null; });
+  return passPromise;
+}
+
+// Start the check early (e.g. when the user focuses search) so the pass is ready when needed.
+function warmPass() { if (!storedPass()) getPass().catch(() => {}); }
+
+// fetch() for endpoints that need a pass: attaches it, and on "pass_required" gets a fresh one
+// and retries once. Bodies must be re-sendable (strings / FormData).
+async function passFetch(url, opts = {}) {
+  const send = pass => fetch(url, { ...opts, headers: { ...(opts.headers || {}), 'X-Pinbook-Pass': pass } });
+  let res = await send(await getPass());
+  if (res.status === 401) {
+    const out = await res.clone().json().catch(() => ({}));
+    if (out.code === 'pass_required') { lsDel(PASS_KEY); res = await send(await getPass()); }
+  }
+  return res;
+}
+
 // ══════════════════ PHOTOS ══════════════════
 // Up to 10 photos per visited place. Each photo is shrunk here before upload (≤1600px JPEG plus a
 // ≤400px thumbnail) — that keeps storage tiny and the re-encode strips EXIF, so GPS/camera data
@@ -554,7 +630,7 @@ async function addPhotos(placeId, fileList) {
       const fd = new FormData();
       fd.append('full', full, 'full.jpg');
       fd.append('thumb', thumb, 'thumb.jpg');
-      const res = await fetch('/api/photos?map=' + encodeURIComponent(target.id), {
+      const res = await passFetch('/api/photos?map=' + encodeURIComponent(target.id), {
         method: 'POST', headers: { 'X-Edit-Token': target.token }, body: fd,
       });
       const out = await res.json().catch(() => ({}));
@@ -983,6 +1059,7 @@ function goHome() {
   history.pushState({ inApp: false }, '', '/');
 }
 function goToUpload() {
+  warmPass();
   showLandingUI(true);
   history.pushState({ inApp: false }, '', '/');
 }
@@ -1188,14 +1265,14 @@ addResultsEl.addEventListener('click', e => {
   if (b && addItems[+b.dataset.i]) pickSuggestion(addItems[+b.dataset.i]);
 });
 addInput.addEventListener('blur', () => setTimeout(closeAddResults, 150));
-addInput.addEventListener('focus', () => { if (addInput.value.trim().length >= 3) addInput.dispatchEvent(new Event('input')); });
+addInput.addEventListener('focus', () => { warmPass(); if (addInput.value.trim().length >= 3) addInput.dispatchEvent(new Event('input')); });
 
 async function runAutocomplete(q, cacheKey) {
   if (!addSession) addSession = newSessionToken();
   if (addAbort) addAbort.abort();
   addAbort = new AbortController();
   try {
-    const res = await fetch('/api/places/autocomplete', {
+    const res = await passFetch('/api/places/autocomplete', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ input: q, sessionToken: addSession, bias: searchBias() }),
       signal: addAbort.signal,
@@ -1210,7 +1287,9 @@ async function runAutocomplete(q, cacheKey) {
   }
 }
 
+let pickingId = null;   // guards against a double-click adding the same place twice
 async function pickSuggestion(s) {
+  if (pickingId === s.placeId) return;
   const existing = places.find(p => p.placeId === s.placeId && (state.trip === 'all' || p.trip === state.trip));
   if (existing) {
     addInput.value = ''; closeAddResults();
@@ -1223,7 +1302,8 @@ async function pickSuggestion(s) {
   showAddMessage(`Adding ${s.main}…`);
   try {
     const qs = new URLSearchParams({ id: s.placeId, session, name: s.main });
-    const res = await fetch('/api/places/details?' + qs);
+    pickingId = s.placeId;
+    const res = await passFetch('/api/places/details?' + qs).finally(() => { pickingId = null; });
     const d = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(d.error || "Couldn't add that place.");
     addInput.value = '';
@@ -1268,6 +1348,7 @@ function addPlace(d) {
 let tripModalMode = 'create';
 
 function openNewTrip() {
+  warmPass();
   tripModalMode = 'create';
   document.getElementById('tripModalTitle').textContent = 'Start a trip';
   document.getElementById('tripModalSub').textContent = 'Name it now — add places, dates and notes as you go. You can change all of this later.';
@@ -1336,7 +1417,7 @@ async function submitTripModal(e) {
   const btn = document.getElementById('tmSubmit');
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Creating…';
   try {
-    const res = await fetch('/api/maps', {
+    const res = await passFetch('/api/maps', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trips, places: [] }),
     });
@@ -1524,7 +1605,7 @@ async function submitImport(e) {
   showDropResult('');
 
   try {
-    const res = await fetch('/api/import', {
+    const res = await passFetch('/api/import', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trip, label, region: region || undefined, rows: pickedFile.rows }),
     });
@@ -1671,7 +1752,7 @@ async function retryRow(id) {
   if (!newName) return;
   btn.disabled = true; btn.textContent = '…';
   try {
-    const res = await fetch('/api/import', {
+    const res = await passFetch('/api/import', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trip: draft.trip, label: draft.label, region: draft.region, rows: [{ name: newName, note: p.note, url: '' }] }),
     });
@@ -1706,7 +1787,7 @@ async function confirmImport() {
   btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Saving your map…';
   let out;
   try {
-    const res = await fetch('/api/maps', {
+    const res = await passFetch('/api/maps', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
     out = await res.json().catch(() => ({}));

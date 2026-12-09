@@ -49,6 +49,8 @@ functions/
   api/places/details.js       GET: coordinates/category/city for a picked suggestion (ends the session)
   index.js               GET /: serves index.html with per-map link-preview (Open Graph) tags filled in
   _lib/preview.js        builds the preview title/description/image from the viewer view
+  api/verify.js          POST: redeem a Turnstile token for a 2-hour pass
+  _lib/turnstile.js      siteverify + signed pass + requirePass() used by the gated endpoints
   api/photos/index.js         POST ?map=<id>: upload one photo (full + thumb JPEG, needs the edit token)
   api/photos/[mapId]/[file].js  GET: serve a photo from R2
   _lib/photos.js         photo limits, id format, cleanup of removed photos
@@ -122,6 +124,16 @@ After any change: `npm run dev` and click through the actual flow in a browser b
 - **See what's stored:** `npx wrangler kv key list --namespace-id=<id>` (ids are in `wrangler.toml`) to list geocode cache entries or saved maps; `npx wrangler kv key get <key> --namespace-id=<id>` to inspect one.
 - **No rate limiting exists yet** on `/api/import` or `/api/maps` — see `ROADMAP.md` if this ever needs addressing.
 - **KV write budget:** the free plan allows ~1,000 KV writes/day across the whole account. Autosave only writes after edits pause for 2.5s, so one editing session costs a handful of writes, not one per keystroke. If saves start failing with real traffic, that's the first thing to check (move maps to D1).
+
+## Bot check (Cloudflare Turnstile)
+
+Creating a trip, importing, place search and photo upload need a **pass**. The browser solves Turnstile once — usually invisibly; a "One quick check" box appears only when Cloudflare wants an interaction — and redeems the token at `/api/verify` (siteverify checks success, action `pass`, and that the hostname is in `TURNSTILE_HOSTNAMES`). The server returns a pass signed with `TURNSTILE_SECRET`, valid 2 hours, which the browser sends as `X-Pinbook-Pass`. Owner autosaves and friends' views don't need one. Code: `functions/_lib/turnstile.js`, `functions/api/verify.js`, the "BOT CHECK" block in `public/app.js`.
+
+Config:
+- `TURNSTILE_SITEKEY` (public) and `TURNSTILE_HOSTNAMES` (`pinbook-bd9.pages.dev`) — `[vars]` in `wrangler.toml`.
+- `TURNSTILE_SECRET` — Pages secret: `npx wrangler pages secret put TURNSTILE_SECRET --project-name pinbook` (paste it at the prompt).
+- Locally, `.dev.vars` uses Cloudflare's always-pass **testing** keys (`1x00…AA` site key / `1x00…AA` secret, `TURNSTILE_HOSTNAMES=example.com`). To try the real widget locally, put the real keys there and set `TURNSTILE_HOSTNAMES=localhost`.
+- If the secret is missing, the gated endpoints return 503 — set it before deploying.
 
 ## Search costs (Google Places)
 

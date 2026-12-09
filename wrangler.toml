@@ -24,3 +24,10 @@ dataset = "pinbook_events"
 [[r2_buckets]]
 binding = "PHOTOS"
 bucket_name = "pinbook-photos"
+
+# Bot check (Cloudflare Turnstile). The site key is public; TURNSTILE_SECRET is a Pages secret
+# (production) / .dev.vars entry (local). TURNSTILE_HOSTNAMES lists the frontend hostnames that
+# siteverify must report — production must never include localhost. .dev.vars overrides these locally.
+[vars]
+TURNSTILE_SITEKEY = "0x4AAAAAAGoYqe6XnlPz1Zm2"
+TURNSTILE_HOSTNAMES = "pinbook-bd9.pages.dev"

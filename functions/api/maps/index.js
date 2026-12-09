@@ -1,10 +1,12 @@
 import { generateId } from '../../_lib/id.js';
 import { generateToken, hashToken, readMapBody, json } from '../../_lib/maps.js';
 import { logEvent } from '../../_lib/events.js';
+import { requirePass } from '../../_lib/turnstile.js';
 
 // POST /api/maps — create a saved map. Returns its id plus a secret edit token
 // (shown to the creator once; only its hash is stored).
 export async function onRequestPost({ request, env }) {
+  const denied = await requirePass(request, env); if (denied) return denied;
   const { data, error, status } = await readMapBody(request);
   if (error) return json({ error }, status);
 

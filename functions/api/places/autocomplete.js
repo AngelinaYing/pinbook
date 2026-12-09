@@ -1,9 +1,11 @@
 import { autocomplete, validSession, sameOrigin } from '../../_lib/places.js';
 import { json } from '../../_lib/maps.js';
+import { requirePass } from '../../_lib/turnstile.js';
 
 // POST /api/places/autocomplete { input, sessionToken, bias?: { lat, lng } } -> { suggestions }
 export async function onRequestPost({ request, env }) {
   if (!sameOrigin(request)) return json({ error: 'Forbidden.' }, 403);
+  const denied = await requirePass(request, env); if (denied) return denied;
   if (!env.GOOGLE_MAPS_KEY) return json({ error: 'Server is missing GOOGLE_MAPS_KEY.' }, 500);
 
   let body;

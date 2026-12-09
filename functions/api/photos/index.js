@@ -1,5 +1,6 @@
 import { tokenMatches, json } from '../../_lib/maps.js';
 import { logEvent } from '../../_lib/events.js';
+import { requirePass } from '../../_lib/turnstile.js';
 import {
   MAP_ID_RE, MAX_PHOTOS_PER_MAP, MAX_FULL_BYTES, MAX_THUMB_BYTES, newPhotoId, isJpeg, photoIds,
 } from '../../_lib/photos.js';
@@ -9,6 +10,7 @@ import {
 // place's `photos` list and autosaves the map.
 export async function onRequestPost({ request, env }) {
   if (!env.PHOTOS) return json({ error: 'Photo storage is not set up yet.' }, 503);
+  const denied = await requirePass(request, env); if (denied) return denied;
   const mapId = new URL(request.url).searchParams.get('map') || '';
   if (!MAP_ID_RE.test(mapId)) return json({ error: 'Bad request.' }, 400);
 

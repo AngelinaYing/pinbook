@@ -24,6 +24,7 @@ export async function onRequestGet(context) {
   const set = (sel, value) => [sel, { element(el) { el.setAttribute('content', value); } }];
   let rw = new HTMLRewriter()
     .on('title', { element(el) { el.setInnerContent(pv.title); } })
+    .on(...set('meta[name="turnstile-sitekey"]', env.TURNSTILE_SITEKEY || ''))
     .on(...set('meta[name="description"]', pv.description))
     .on(...set('meta[property="og:title"]', pv.ogTitle))
     .on(...set('meta[property="og:description"]', pv.description))

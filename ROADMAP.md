@@ -22,7 +22,7 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Per-place edit panel: category, drag the pin to move it, delete. "Edit trip" for name/dates.
 - Landing page repositioned: "Start a trip" is the primary CTA; Google Maps import is an optional section.
 - Server-side validation hardened (ids, trip keys, colors, dates) since saved values render in viewers' pages.
-- **Not done:** Turnstile on the search endpoints — Google Cloud quotas are the cost cap for now (README "Search costs"). Add Turnstile before promoting the site.
+- Turnstile bot check added Dec 2026 (see README "Bot check").
 
 ### ✅ Phase 3 — Route & agenda (shipped Dec 2026)
 - Dated, not-skipped places become the trip's stops in visit order (date → time → order added); numbered per day on pins and cards.
@@ -54,11 +54,11 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 
 - **No accounts (by design).** Losing both the browser's `localStorage` and the private edit link means losing edit access (the share link keeps working). The share modal tells users to bookmark the edit link.
 - **Last write wins** if the same map is edited in two tabs/devices at once. No conflict detection yet. With photos this matters more: a stale tab's save can remove (and so delete) photos added in another tab.
-- **Photo abuse:** anyone can create a map and upload up to 300 photos to it. R2's free tier is 10 GB; add Turnstile / per-IP limits before promoting the site.
+- **Photo abuse:** creating maps and uploading needs a Turnstile pass, but a human (or a solved challenge) gets a 2-hour pass and can still upload up to 300 photos per map. Add a Cloudflare rate-limiting rule on `/api/photos` if this ever becomes real.
 - **Local dev in a OneDrive folder:** `wrangler pages dev` keeps its local KV in `.wrangler/` (SQLite). OneDrive sync can briefly lock those files → occasional `SQLITE_IOERR` 500s locally (the app retries saves). Production is unaffected.
 - **KV free-plan write cap (~1,000/day, account-wide).** Debounced autosave keeps usage low; move maps to D1 if traffic grows.
 - **Basemap on OpenStreetMap's volunteer tile servers.** Fine for light traffic per their policy; switch to a keyed provider (MapTiler/Stadia/CARTO key) before any real launch.
-- **No rate limiting** on `/api/import`, `/api/maps`, `/api/event`, `/api/places/*`, `/api/photos` (beyond a same-origin check and Google-side quotas). Add Turnstile / a Cloudflare rate-limiting rule before promoting the site.
+- **Bot check, not rate limiting:** `/api/maps` (create), `/api/import`, `/api/places/*` and `/api/photos` require a Turnstile pass (2 h, signed with `TURNSTILE_SECRET`); `/api/event` and owner saves don't. A pass isn't tied to an IP, so it could be reused for 2 h — Google Cloud quotas remain the hard cost cap.
 - **No expiration / deletion** of saved maps. "Remove" in My trips only forgets the map in this browser.
 - **Maps created before Phase 1** have no edit token, so they stay read-only forever.
 - **CSV edge cases** — the pipeline assumes clean Takeout "Saved" CSVs; non-English locales and unusual list layouts are untested.

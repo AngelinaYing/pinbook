@@ -1,9 +1,11 @@
 import { resolveRow } from '../_lib/pipeline.js';
 import { logEvent } from '../_lib/events.js';
+import { requirePass } from '../_lib/turnstile.js';
 
 const MAX_ROWS = 300;
 
 export async function onRequestPost({ request, env }) {
+  const denied = await requirePass(request, env); if (denied) return denied;
   if (!env.GOOGLE_MAPS_KEY) {
     return json({ error: 'Server is missing GOOGLE_MAPS_KEY.' }, 500);
   }

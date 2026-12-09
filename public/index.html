@@ -13,6 +13,8 @@
   <meta property="og:image" content="/og.png">
   <meta property="og:url" content="/">
   <meta name="twitter:card" content="summary_large_image">
+  <!-- Turnstile site key: filled in by functions/index.js from the TURNSTILE_SITEKEY var. -->
+  <meta name="turnstile-sitekey" content="">
   <meta name="twitter:title" content="Pinbook — your travel journal, one pin at a time">
   <meta name="twitter:description" content="Pin the places you went, rate them, add photos and notes — then share one link with friends.">
   <meta name="twitter:image" content="/og.png">
@@ -337,6 +339,9 @@
   <img id="lbImg" alt="" onclick="event.stopPropagation()">
   <button class="lb-nav next" onclick="stepLightbox(1, event)" aria-label="Next photo">›</button>
   <div class="lb-cap" id="lbCap"></div>
+</div>
+<div class="ts-overlay" id="tsOverlay" role="dialog" aria-label="Quick check">
+  <div class="ts-card"><b>One quick check</b><p>Confirm you're human to keep going — this keeps bots from running up costs.</p><div id="tsBox"></div><button type="button" class="ts-cancel" onclick="cancelCheck && cancelCheck()">Cancel</button></div>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
