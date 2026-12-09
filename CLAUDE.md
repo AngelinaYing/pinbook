@@ -14,6 +14,7 @@ Full product spec, phased framework (Discovery → Planning → Building → Pol
 - **Repo:** https://github.com/AngelinaYing/pinbook (public)
 - **Cloudflare Pages project:** `pinbook` (account: angelinayyt@gmail.com)
 - **KV namespaces:** `GEOCODE_CACHE` (CID → resolved place, shared/permanent cache) and `MAPS` (mapId → saved map JSON incl. `editTokenHash`) — ids are in `wrangler.toml`
+- **Place search:** `functions/api/places/*` + `functions/_lib/places.js` — Google Places Autocomplete + Essentials-only Place Details. Keep it cheap: never request Pro/Enterprise fields (e.g. `displayName`, rating, photos) in the details field mask; name comes from the suggestion. Cost caps live in Google Cloud quotas (README "Search costs").
 - **Analytics Engine:** dataset `pinbook_events` (binding `EVENTS`) — usage counters, read with `scripts/stats.sh` (needs a gitignored `.stats.env`, see README)
 - **Secrets:** `GOOGLE_MAPS_KEY` lives as a Cloudflare Pages secret (production env) and in the user's local `.dev.vars` (gitignored). **Never** ask the user to paste it into chat — if it's needed for a shell command, pipe it from `.dev.vars` directly (see git log for the pattern used during setup) so it never enters your own output.
 
@@ -21,7 +22,7 @@ Full product spec, phased framework (Discovery → Planning → Building → Pol
 
 Static frontend (`public/`) + Cloudflare Pages Functions (`functions/api/`) + two KV namespaces. No separate backend, no database, no build step, no framework — deliberately simple. `functions/_lib/pipeline.js` is a port of the original standalone `reference/pipeline.mjs` CLI script, adapted to run in the Workers runtime (KV instead of a local file cache).
 
-`public/app.js` is one file holding all client state and rendering — it runs in three modes (demo via `isDemo`, viewer via `state.viewer`, or owner editing a saved map via `current`) that share the same render/map code. Any user edit must call `markDirty()` to autosave. Read the top of the file (state vars + SAVED MAPS block) before editing rendering logic.
+`public/app.js` is one file holding all client state and rendering — it runs in three modes (demo via `isDemo`, viewer via `state.viewer`, or owner editing a saved map via `current`) that share the same render/map code. Any user edit must call `markDirty()` to autosave. Saved map data (trip labels, colors, place ids) renders into viewers' HTML — always `escapeHtml()` text and `safeColor()` colors, and keep the server-side shape checks in `functions/_lib/maps.js`. Read the top of the file (state vars + SAVED MAPS block) before editing rendering logic.
 
 ## Decisions already made — don't re-litigate these without asking
 

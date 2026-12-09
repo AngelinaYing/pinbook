@@ -467,3 +467,106 @@ a.modal-btn { text-align: center; text-decoration: none; }
   .how-card { padding: 18px 18px 20px; }
 }
 
+
+/* ═══════════ v2 Phase 2: create trips + add places in the app ═══════════ */
+.hero-import { margin-top: 16px; font-size: 13.5px; color: #8a847c; }
+.hero-import a { color: #e8520a; font-weight: 600; text-decoration: none; }
+.hero-import a:hover { text-decoration: underline; }
+.btn-ghost { font-family: inherit; }
+.export .band-label { margin-bottom: 8px; }
+
+.mt-new {
+  border: 1.5px dashed #ddd8d0; border-radius: 14px; background: transparent; cursor: pointer;
+  font: inherit; font-weight: 700; font-size: 14px; color: #8a847c; min-height: 64px;
+  transition: border-color .15s, color .15s;
+}
+.mt-new:hover { border-color: #e8520a; color: #e8520a; }
+
+/* trip modal */
+.tm-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.import-field .opt { font-weight: 500; color: #b5afa7; }
+#tripModal .import-field input { font-family: inherit; }
+
+/* owner-only controls */
+.add-wrap, .trip-edit-btn { display: none; }
+body.can-add .add-wrap { display: block; }
+body.can-add .trip-edit-btn { display: inline-block; }
+.trip-edit-btn {
+  background: none; border: 1.5px solid #e6e1d9; border-radius: 20px; padding: 6px 12px;
+  font-size: 12.5px; font-weight: 600; color: #555; cursor: pointer; white-space: nowrap; font-family: inherit;
+}
+.trip-edit-btn:hover { border-color: #bbb; }
+
+.add-wrap { position: relative; padding: 12px 12px 4px; flex-shrink: 0; }
+.add-box { position: relative; }
+.add-box input {
+  width: 100%; padding: 11px 12px 11px 34px; border: 1.5px solid #e8520a; border-radius: 10px;
+  font-size: 14px; font-family: inherit; outline: none; background: #fff;
+  box-shadow: 0 1px 0 rgba(232,82,10,.08);
+}
+.add-box input:focus { box-shadow: 0 0 0 3px rgba(232,82,10,.15); }
+.add-ico { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #e8520a; font-weight: 800; }
+.add-results {
+  display: none; position: absolute; left: 12px; right: 12px; top: calc(100% - 2px); z-index: 1200;
+  background: #fff; border: 1px solid #ece8e2; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.12);
+  overflow: hidden;
+}
+.add-results.show { display: block; }
+.add-result {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 9px 12px;
+  border: none; background: none; cursor: pointer; font-family: inherit; border-bottom: 1px solid #f5f2ec;
+}
+.add-result.on, .add-result:hover { background: #fbf4ef; }
+.ar-main { font-size: 13.5px; font-weight: 650; color: #1a1a1a; }
+.ar-sec { font-size: 11.5px; color: #a8a29a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.add-msg { padding: 12px; font-size: 12.5px; color: #8a847c; }
+.add-msg.err { color: #c0392b; }
+.add-attrib { padding: 5px 12px; font-size: 10.5px; color: #b5afa7; text-align: right; }
+
+/* place cards: date/time, edit panel, day headers */
+.day-head {
+  font-size: 11px; font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: #a8a29a;
+  margin: 12px 2px 6px;
+}
+.day-head:first-child { margin-top: 2px; }
+.card-when { display: flex; align-items: center; gap: 6px; margin: 0 0 7px 24px; }
+.card-when.static { font-size: 11.5px; color: #8a847c; }
+.when-ico { font-size: 11px; }
+.when-date, .when-time {
+  border: 1px solid #ece8e2; border-radius: 7px; padding: 3px 6px; font-size: 11.5px; color: #555;
+  font-family: inherit; background: #faf8f5; outline: none; min-width: 0;
+}
+.when-date { width: 128px; }
+.when-time { width: 104px; }
+.when-date:focus, .when-time:focus { border-color: #e8520a; background: #fff; }
+.card-more {
+  margin-left: 2px; border: none; background: none; cursor: pointer; color: #b5afa7; font-size: 16px;
+  line-height: 1; padding: 0 4px; border-radius: 6px; flex-shrink: 0;
+}
+.card-more:hover, .card-more.on { color: #1a1a1a; background: #f0ece6; }
+.place-card.editing { border-color: #e8520a; }
+.card-edit { margin: 10px 0 2px 24px; padding-top: 10px; border-top: 1px dashed #ece8e2; }
+.edit-field { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #6b6660; }
+.edit-field select {
+  flex: 1; padding: 5px 8px; border: 1px solid #e6e1d9; border-radius: 7px; font-size: 12.5px;
+  font-family: inherit; background: #fff;
+}
+.edit-hint { font-size: 11.5px; color: #a8a29a; margin: 8px 0; }
+.edit-row { display: flex; gap: 8px; }
+.edit-row button {
+  flex: 1; padding: 7px; border-radius: 8px; font-size: 12px; font-weight: 650; cursor: pointer; font-family: inherit;
+}
+.edit-delete { border: 1px solid #f1d0c9; background: #fff; color: #c0392b; }
+.edit-delete:hover { background: #fdf1ee; }
+.edit-done { border: none; background: #1a1a1a; color: #fff; }
+.empty-start { line-height: 1.6; color: #a8a29a; }
+.empty-start b { color: #555; }
+@keyframes justAdded { from { box-shadow: 0 0 0 4px rgba(232,82,10,.35); } to { box-shadow: 0 0 0 0 rgba(232,82,10,0); } }
+.place-card.just-added { animation: justAdded 1.4s ease-out; }
+
+@media (max-width: 760px) {
+  .tm-dates { grid-template-columns: 1fr 1fr; }
+  .trip-edit-btn { padding: 5px 10px; font-size: 12px; }
+  .trip-edit-btn .lbl { display: none; }
+  .add-wrap { padding: 10px 12px 2px; }
+}

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pinbook — the trip blog built from the places you already saved</title>
+  <title>Pinbook — your travel journal, one pin at a time</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet">
@@ -20,7 +20,7 @@
     <div class="logo">Pinbook<em>.</em></div>
     <div class="l-nav-right">
       <a class="l-nav-link" id="navMyTrips" href="#myTrips" hidden>Your trips</a>
-      <button class="l-nav-cta" onclick="enterDemo()">See the demo</button>
+      <button class="l-nav-cta" onclick="openNewTrip()">Start a trip</button>
     </div>
   </nav>
 
@@ -86,13 +86,14 @@
     </div>
 
     <header class="hero">
-      <div class="hero-eyebrow">Your saved pins, turned into the journal you'll actually reread</div>
-      <h1 class="hero-h"><span class="line1">The trip blog you never got around to writing —</span><br><span class="accent">built from the pins you already dropped.</span></h1>
-      <p class="hero-sub">You bookmarked the spots while planning. Pinbook turns them into a real travel journal — mark what you visited, rate it, keep the notes — before the memory fades. Then share with your friends who ask you for recs.</p>
+      <div class="hero-eyebrow">A travel journal for the places you actually went</div>
+      <h1 class="hero-h"><span class="line1">The trip blog you never got around to writing —</span><br><span class="accent">one pin at a time.</span></h1>
+      <p class="hero-sub">Pin the spots you went to, when you were there, how good they were, and the little things you'd otherwise forget — before the memory fades. Then send one link to the friends who always ask you for recs.</p>
       <div class="hero-cta">
-        <button class="btn-primary" onclick="enterDemo()">See the demo →</button>
-        <a class="btn-ghost" href="#get-started">Map your own trip</a>
+        <button class="btn-primary" onclick="openNewTrip()">Start a trip →</button>
+        <button class="btn-ghost" onclick="enterDemo()">See the demo</button>
       </div>
+      <div class="hero-import">Already saved places in Google Maps? <a href="#get-started">Import them instead</a></div>
     </header>
   </div>
 
@@ -107,18 +108,18 @@
     <div class="how-steps">
       <div class="how-card">
         <div class="how-num">1</div>
-        <h3>Export your list</h3>
-        <p>Pull the saved list you built while planning your trip out of Google Maps, using Google Takeout.</p>
+        <h3>Start a trip</h3>
+        <p>Give it a name and, if you like, the dates you were there.</p>
       </div>
       <div class="how-card">
         <div class="how-num">2</div>
-        <h3>Upload the file</h3>
-        <p>Drop the CSV into Pinbook. It finds each place on the map and groups them by city for you.</p>
+        <h3>Pin where you went</h3>
+        <p>Search any café, viewpoint or hotel and drop it on your map — with the day and time you were there.</p>
       </div>
       <div class="how-card">
         <div class="how-num">3</div>
-        <h3>Make it yours</h3>
-        <p>Mark the places you actually visited, rate them, keep your notes on the map — then share it.</p>
+        <h3>Remember &amp; share</h3>
+        <p>Rate each spot and keep a note while it's fresh — then share one link with friends who ask for recs.</p>
       </div>
     </div>
   </section>
@@ -126,8 +127,9 @@
   <section id="get-started" class="export">
     <div class="export-grid">
       <div>
-        <h2>Get your data from Google Maps</h2>
-        <p class="sub">Google doesn't let apps read your saved places directly, so you export them yourself. It takes about two minutes.</p>
+        <div class="band-label">Optional</div>
+        <h2>Import from Google Maps</h2>
+        <p class="sub">Bookmarked places while planning? Bring that saved list in instead of adding places one by one. Google doesn't let apps read your saved places directly, so you export them yourself — it takes about two minutes.</p>
         <ul class="steps">
           <li class="step">
             <div class="step-n">1</div>
@@ -231,6 +233,7 @@
     <div class="header-right">
       <span class="save-status" id="saveStatus" aria-live="polite"></span>
       <span class="stats" id="stats">Loading…</span>
+      <button class="trip-edit-btn" id="tripEditBtn" onclick="openEditTrip()" title="Edit trip name and dates" aria-label="Edit trip">✎<span class="lbl"> Edit trip</span></button>
       <button class="share-btn" id="shareBtn" onclick="openShare()">↗ Share Map</button>
     </div>
   </header>
@@ -238,10 +241,17 @@
   <div class="main">
     <div id="map"></div>
     <div class="sidebar">
+      <div class="add-wrap">
+        <div class="add-box">
+          <span class="add-ico" aria-hidden="true">＋</span>
+          <input id="addInput" type="text" placeholder="Add a place you went…" autocomplete="off" aria-label="Search for a place to add">
+        </div>
+        <div class="add-results" id="addResults" role="listbox"></div>
+      </div>
       <div class="search-wrap">
         <div class="search-box">
           <span class="s-ico">⌕</span>
-          <input id="searchInput" type="text" placeholder="Search places, notes…" autocomplete="off">
+          <input id="searchInput" type="text" placeholder="Filter your places, notes…" autocomplete="off">
         </div>
       </div>
       <div class="filters" id="filters"></div>
@@ -252,6 +262,33 @@
       </div>
     </div>
   </div>
+</div>
+
+<!-- New trip / edit trip modal -->
+<div class="modal-overlay" id="tripModal" onclick="closeTripModal(event)">
+  <form class="modal" onsubmit="return submitTripModal(event)" onclick="event.stopPropagation()" novalidate>
+    <h2 id="tripModalTitle">Start a trip</h2>
+    <p id="tripModalSub"></p>
+    <div class="import-field">
+      <label for="tmName">Trip name</label>
+      <input type="text" id="tmName" maxlength="60" placeholder="e.g. Japan, spring 2026" autocomplete="off">
+    </div>
+    <div class="tm-dates">
+      <div class="import-field">
+        <label for="tmStart">From <span class="opt">(optional)</span></label>
+        <input type="date" id="tmStart">
+      </div>
+      <div class="import-field">
+        <label for="tmEnd">To</label>
+        <input type="date" id="tmEnd">
+      </div>
+    </div>
+    <div class="modal-status" id="tmStatus"></div>
+    <div class="modal-actions">
+      <button type="button" class="modal-btn secondary" onclick="closeTripModal()">Cancel</button>
+      <button type="submit" class="modal-btn primary" id="tmSubmit">Create trip</button>
+    </div>
+  </form>
 </div>
 
 <!-- Share modal -->

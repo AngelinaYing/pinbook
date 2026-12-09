@@ -16,12 +16,13 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Usage counters via Workers Analytics Engine (`scripts/stats.sh`).
 - Basemap switched from CARTO (now requires an API key) to OpenStreetMap tiles.
 
-### Phase 2 — Create trips in the app (the new default)
-- "New trip" → name + optional dates → search box (Places Autocomplete through a Function) → pick → pin drops.
-- Edit a place's category, drag a pin to fix its location, delete a place.
-- **Visit timestamp per place** — date (constrained to the trip's dates) + optional time; undated places group under "Unscheduled".
-- Landing page rewrite: "Start a trip" is the primary CTA; "Already saved places in Google Maps? Import them" becomes a secondary add-on link. (Don't promise photos in copy until Phase 4 ships.)
-- Turnstile (free) on search/save endpoints once they're open to the public.
+### ✅ Phase 2 — Create trips in the app (shipped Dec 2026)
+- "Start a trip" → name + optional dates → empty saved map → "Add a place you went…" search (Places Autocomplete + Essentials-only Place Details through Functions, session tokens, debounce, client cache, same-origin check).
+- Visit date + optional time per place (limited to the trip's dates, defaults to the previous place's date); list groups by day and sorts by time, undated → "Unscheduled". Dates show to viewers too.
+- Per-place edit panel: category, drag the pin to move it, delete. "Edit trip" for name/dates.
+- Landing page repositioned: "Start a trip" is the primary CTA; Google Maps import is an optional section.
+- Server-side validation hardened (ids, trip keys, colors, dates) since saved values render in viewers' pages.
+- **Not done:** Turnstile on the search endpoints — Google Cloud quotas are the cost cap for now (README "Search costs"). Add Turnstile before promoting the site.
 
 ### Phase 3 — Route & agenda
 - Order places by visit time; numbered pins; arrows between consecutive stops (straight lines — road routing costs money).
@@ -47,9 +48,10 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 
 - **No accounts (by design).** Losing both the browser's `localStorage` and the private edit link means losing edit access (the share link keeps working). The share modal tells users to bookmark the edit link.
 - **Last write wins** if the same map is edited in two tabs/devices at once. No conflict detection yet.
+- **Local dev in a OneDrive folder:** `wrangler pages dev` keeps its local KV in `.wrangler/` (SQLite). OneDrive sync can briefly lock those files → occasional `SQLITE_IOERR` 500s locally (the app retries saves). Production is unaffected.
 - **KV free-plan write cap (~1,000/day, account-wide).** Debounced autosave keeps usage low; move maps to D1 if traffic grows.
 - **Basemap on OpenStreetMap's volunteer tile servers.** Fine for light traffic per their policy; switch to a keyed provider (MapTiler/Stadia/CARTO key) before any real launch.
-- **No rate limiting** on `/api/import`, `/api/maps`, `/api/event`. Add Turnstile / a Cloudflare rate-limiting rule before promoting the site.
+- **No rate limiting** on `/api/import`, `/api/maps`, `/api/event`, `/api/places/*` (beyond a same-origin check and Google-side quotas). Add Turnstile / a Cloudflare rate-limiting rule before promoting the site.
 - **No expiration / deletion** of saved maps. "Remove" in My trips only forgets the map in this browser.
 - **Maps created before Phase 1** have no edit token, so they stay read-only forever.
 - **CSV edge cases** — the pipeline assumes clean Takeout "Saved" CSVs; non-English locales and unusual list layouts are untested.

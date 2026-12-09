@@ -1,12 +1,19 @@
 # Pinbook
 
-Turn a Google Maps "saved places" export into a personal, shareable travel map — grouped by city, with your own notes and ratings, not just a flat list of links.
+A personal travel journal on a map: start a trip, pin the places you went (with the day and time), rate them, keep notes — then share one link with friends. Importing a Google Maps "saved places" export is an optional shortcut.
 
 **Live:** https://pinbook-bd9.pages.dev
 **Repo:** https://github.com/AngelinaYing/pinbook
 
 ## How it works
 
+**Default flow — create in the app:**
+1. **Start a trip** (landing page or "＋ New trip" in My trips): name + optional start/end dates. The map is saved immediately (empty).
+2. **Add a place you went…** — type 3+ characters, pick a suggestion; the pin drops on the map. Search runs through `/api/places/*` (Google Places Autocomplete + Place Details, cost-capped — see "Search costs").
+3. Each place card has a **date + time** (limited to the trip's dates; new places default to the previous place's date). Once anything is dated, the list groups by day, sorted by time, with undated places under "Unscheduled".
+4. **⋯** on a card opens the edit panel: change category, drag the pin on the map to fix its location, delete the place. **✎ Edit trip** renames the trip / changes its dates.
+
+**Optional — import from Google Maps:**
 1. Export your **Saved** places from Google Maps via [Google Takeout](https://takeout.google.com) (CSV).
 2. Drop the CSV into Pinbook, name the trip. A server-side function extracts each place's Google CID from its Maps URL and geocodes it via the Places API (New).
 3. Review the results, grouped by city — uncheck anything you didn't actually visit (it stays on the map, just faded), fix or drop anything that didn't match confidently.
@@ -35,6 +42,9 @@ functions/
   api/maps/[id].js       GET: owner view with a valid X-Edit-Token header, else visited-only viewer view
                          PUT: update the map (requires X-Edit-Token)
   api/event.js           POST: client-side usage counters (allowlisted event names)
+  api/places/autocomplete.js  POST: search suggestions (Google Places Autocomplete, session-token billed)
+  api/places/details.js       GET: coordinates/category/city for a picked suggestion (ends the session)
+  _lib/places.js         Places API helpers + the cost rules (Essentials-only field mask, same-origin check)
   _lib/maps.js           edit-token hashing, map validation, owner/viewer views
   _lib/events.js         Analytics Engine logging helper (silent no-op if the binding is missing)
   _lib/pipeline.js      geocoding/categorization logic, ported from reference/pipeline.mjs for the Workers runtime
@@ -84,6 +94,8 @@ npx wrangler pages secret put GOOGLE_MAPS_KEY --project-name=pinbook   # pastes 
 | Change how a place gets categorized (food/nature/culture/...) | `functions/_lib/pipeline.js` → `TYPE_TO_CAT` (Google types) and `KEYWORD_RULES` (name-based fallback) |
 | Change the demo dataset | `public/app.js` → `PLACES_DEMO` and `DEMO_RATINGS` near the top |
 | Change what a shared map stores/shows | `functions/_lib/maps.js` (`viewerView`, validation) and `public/app.js` → `loadViewerData()` / `buildMapPayload()` |
+| Change how place search works / what it costs | `functions/_lib/places.js` (field mask, bias radius) and `public/app.js` → "ADD A PLACE" block (debounce, min chars, cache) |
+| Change the place card (date/time, edit panel) | `public/app.js` → `cardHtml()`; day grouping in `render()` |
 | Change autosave timing or what counts as an edit | `public/app.js` → `SAVE_DELAY`, `markDirty()` (called from `setVisited` / `setRating` / `setComment`) |
 | Add a tracked usage event | Server: `logEvent(env, 'name', …)`; client: `track('name')` + add the name to `CLIENT_EVENTS` in `functions/_lib/events.js` |
 | Add a new API route | New file under `functions/api/` — Cloudflare Pages uses file-based routing automatically, `[id].js` = dynamic segment |
@@ -98,9 +110,24 @@ After any change: `npm run dev` and click through the actual flow in a browser b
 - **No rate limiting exists yet** on `/api/import` or `/api/maps` — see `ROADMAP.md` if this ever needs addressing.
 - **KV write budget:** the free plan allows ~1,000 KV writes/day across the whole account. Autosave only writes after edits pause for 2.5s, so one editing session costs a handful of writes, not one per keystroke. If saves start failing with real traffic, that's the first thing to check (move maps to D1).
 
+## Search costs (Google Places)
+
+In-app search uses Places API (New) **Autocomplete** + **Place Details (Essentials fields only)**, billed per session: all the suggestions typed during one search plus the one details call when you pick count as one session. The browser waits for 3+ characters and a 300ms pause, cancels stale requests and reuses results it already has. Google's free monthly usage (per SKU) comfortably covers portfolio-level traffic.
+
+The real safety net is a **hard cap in Google Cloud**, so a bug or abuse can't run up a bill. One-time setup:
+
+1. Go to https://console.cloud.google.com and pick the project that owns the Pinbook API key (top bar project picker).
+2. Left menu → **APIs & Services** → **Enabled APIs & services** → click **Places API (New)**.
+3. Open the **Quotas & System Limits** tab.
+4. In the filter box, type `per day`. For the Autocomplete, Place Details and Text Search rows: tick the row → **Edit quota** (pencil, top right) → enter a new value → **Submit request**. Suggested caps: Autocomplete `1000`/day, Place Details `300`/day, Text Search `300`/day (Text Search is what the Google Maps import uses).
+   - If you only see **per minute** rows, cap those instead (e.g. `60`/min Autocomplete, `30`/min the others).
+5. Budget alert (email only — it does *not* stop spending, the quotas above do): left menu → **Billing** → **Budgets & alerts** → **Create budget** → Scope: this project → Amount: `$5` → keep the 50% / 90% / 100% thresholds → **Finish**.
+
+When a cap is hit, search shows "Search is unavailable right now." until the next day — the rest of the app keeps working.
+
 ## Usage stats
 
-Server and client events (`map_created`, `map_saved`, `owner_opened`, `share_viewed`, `import_run`, `demo_opened`, `view_link_copied`, `edit_link_copied`, `viewer_preview_opened`) go to the Analytics Engine dataset `pinbook_events`. Nothing is recorded locally (`wrangler pages dev` discards writes), and the dataset only appears after the first deploy writes to it.
+Server and client events (`trip_started`, `place_added`, `map_created`, `map_saved`, `owner_opened`, `share_viewed`, `import_run`, `demo_opened`, `view_link_copied`, `edit_link_copied`, `viewer_preview_opened`) go to the Analytics Engine dataset `pinbook_events`. Nothing is recorded locally (`wrangler pages dev` discards writes), and the dataset only appears after the first deploy writes to it.
 
 One-time setup to read them:
 
@@ -126,4 +153,4 @@ One-time setup to read them:
 
 ## Status & what's next
 
-v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.
+v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. v2 Phase 2 (Dec 2026): create trips + add places by search in the app, visit date/time per place, edit/move/delete places, landing page repositioned around starting a trip. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.

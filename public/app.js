@@ -102,7 +102,7 @@ let places = [];
 let ratings = {};
 let isDemo = false;
 // loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
-const state = { trip: 'all', cat: 'all', query: '', activeId: null, viewer: false, loadedKey: null };
+const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null };
 
 // ══════════════════ SAVED MAPS ══════════════════
 // The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
@@ -232,37 +232,63 @@ function initMap() {
 function rebuildMarkers() {
   Object.values(markers).forEach(m => map.removeLayer(m));
   Object.keys(markers).forEach(k => delete markers[k]);
-  places.forEach(p => {
-    const m = L.marker([p.lat, p.lng], { icon: makeIcon(p) })
-      .bindPopup('', { maxWidth: 250 })
-      .bindTooltip(p.name, { direction: 'top', offset: [0, -26], className: 'pin-tip' });
-    m.on('tooltipopen', () => m.setTooltipContent(tooltipHtml(p)));
-    m.on('popupopen',   () => m.setPopupContent(popupHtml(p)));
-    m.on('click', () => {
-      state.activeId = p.id;
-      render();
-      const el = document.getElementById('card-' + p.id);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-    m.addTo(map);
-    markers[p.id] = m;
-  });
+  places.forEach(createMarker);
 }
+
+function createMarker(p) {
+  const m = L.marker([p.lat, p.lng], { icon: makeIcon(p) })
+    .bindPopup('', { maxWidth: 250 })
+    .bindTooltip(p.name, { direction: 'top', offset: [0, -26], className: 'pin-tip' });
+  m.on('tooltipopen', () => m.setTooltipContent(tooltipHtml(p)));
+  m.on('popupopen',   () => m.setPopupContent(popupHtml(p)));
+  m.on('click', () => {
+    state.activeId = p.id;
+    render();
+    const el = document.getElementById('card-' + p.id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  // Only fires while the place's edit panel is open (dragging is enabled in render()).
+  m.on('dragend', () => {
+    const ll = m.getLatLng();
+    p.lat = +ll.lat.toFixed(6); p.lng = +ll.lng.toFixed(6);
+    markDirty();
+  });
+  m.addTo(map);
+  markers[p.id] = m;
+  return m;
+}
+
+// Values that come from saved map data end up in HTML/CSS, so never trust them raw.
+function safeColor(c) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#e8520a'; }
 
 function makeIcon(p) {
   const cat = CATS[p.cat] || CATS.food;
   const r = ratings[p.id];
   const faded = r.visited === 'skipped';
+  const editing = state.editingId === p.id;
   return L.divIcon({
-    className: '',
+    className: editing ? 'pin-editing' : '',
     html: `<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
       background:${faded ? '#ccc' : cat.color};border:2.5px solid white;
-      box-shadow:0 2px 8px rgba(0,0,0,${faded ? 0.1 : 0.28});
-      display:flex;align-items:center;justify-content:center;">
+      box-shadow:0 2px 8px rgba(0,0,0,${faded ? 0.1 : 0.28})${editing ? ',0 0 0 4px rgba(232,82,10,.45)' : ''};
+      display:flex;align-items:center;justify-content:center;cursor:${editing ? 'grab' : 'pointer'};">
       <span style="transform:rotate(45deg);font-size:12px;line-height:1;">${cat.icon}</span></div>`,
     iconSize: [28, 28], iconAnchor: [14, 28], popupAnchor: [0, -30],
   });
 }
+
+// ── visit date/time helpers (stored as 'YYYY-MM-DD' and 'HH:MM', trip-local, no timezone)
+function fmtDate(d, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
+  if (!d) return '';
+  const [y, m, dd] = d.split('-').map(Number);
+  return new Date(y, m - 1, dd).toLocaleDateString(undefined, opts);
+}
+function fmtTime(t) {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+function fmtWhen(r) { return [fmtDate(r.date), fmtTime(r.time)].filter(Boolean).join(' · '); }
 
 function tooltipHtml(p) {
   const r = ratings[p.id];
@@ -281,16 +307,17 @@ function popupHtml(p) {
     : '';
   const badge = r.visited === 'went' ? ' · <span style="color:#16a34a;">visited</span>'
              : r.visited === 'skipped' ? ' · <span style="color:#94a3b8;">skipped</span>' : '';
+  const when = fmtWhen(r) ? `<div style="font-size:11px;color:#777;margin-top:3px;">📅 ${escapeHtml(fmtWhen(r))}</div>` : '';
   return `<div style="font-family:-apple-system,sans-serif;min-width:150px;max-width:230px;">
     <div style="font-weight:700;font-size:13px;margin-bottom:2px;">${escapeHtml(p.name)}</div>
-    <div style="font-size:11px;color:#999;">${CATS[p.cat]?.label} · ${TRIPS[p.trip]?.label}${badge}</div>
-    ${stars}${comment}
+    <div style="font-size:11px;color:#999;">${escapeHtml(CATS[p.cat]?.label || '')} · ${escapeHtml(TRIPS[p.trip]?.label || '')}${badge}</div>
+    ${when}${stars}${comment}
   </div>`;
 }
 
 function fitTrip(trip) {
   const pts = places.filter(p => trip === 'all' || p.trip === trip).map(p => [p.lat, p.lng]);
-  if (!pts.length) return;
+  if (!pts.length) { map.setView([25, 0], 2); return; }
   if (pts.length === 1) { map.setView(pts[0], 13, { animate: true }); }
   else { map.fitBounds(pts, { padding: [60, 60], maxZoom: trip === 'all' ? 6 : 12, animate: true }); }
 }
@@ -314,11 +341,11 @@ function catCounts() {
 // ══════════════════ RENDER ══════════════════
 function renderTripTabs() {
   const tabs = [{ key: 'all', label: 'All Trips', color: '#1a1a1a', emoji: '' }]
-    .concat(Object.keys(TRIPS).map(t => ({ key: t, label: TRIPS[t].label, color: TRIPS[t].color, emoji: TRIPS[t].emoji })));
+    .concat(Object.keys(TRIPS).map(t => ({ key: t, label: TRIPS[t].label, color: safeColor(TRIPS[t].color), emoji: TRIPS[t].emoji })));
   document.getElementById('tripTabs').innerHTML = tabs.map(t => {
     const active = state.trip === t.key;
-    return `<button class="trip-tab ${active ? 'active' : ''}" data-trip="${t.key}"
-      style="${active ? `background:${t.color}` : ''}">${t.emoji ? t.emoji + ' ' : ''}${t.label}</button>`;
+    return `<button class="trip-tab ${active ? 'active' : ''}" data-trip="${escapeHtml(t.key)}"
+      style="${active ? `background:${t.color}` : ''}">${t.emoji ? escapeHtml(t.emoji) + ' ' : ''}${escapeHtml(t.label)}</button>`;
   }).join('');
 }
 function renderFilters() {
@@ -332,16 +359,23 @@ function renderFilters() {
   }).join('');
 }
 
+// Sort key for the agenda: dated places by date then time; undated last, in the order added.
+function whenKey(p) { const r = ratings[p.id]; return (r.date || '9999-12-31') + 'T' + (r.time || '99:99'); }
+
 function render() {
   const show = visible();
   const showIds = new Set(show.map(p => p.id));
+  const canEdit = !state.viewer;
 
   places.forEach(p => {
     const m = markers[p.id];
+    if (!m) return;
     const inView = showIds.has(p.id);
     if (inView && !map.hasLayer(m)) m.addTo(map);
     if (!inView && map.hasLayer(m)) map.removeLayer(m);
     m.setIcon(makeIcon(p));
+    // setIcon swaps the DOM element, so re-attach drag handling to the new one.
+    if (m.dragging) { m.dragging.disable(); if (canEdit && state.editingId === p.id && inView) m.dragging.enable(); }
     if (m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(p));
   });
 
@@ -355,60 +389,121 @@ function render() {
   renderFilters();
 
   const list = document.getElementById('placeList');
-  if (!show.length) {
+  if (!places.length) {
+    list.innerHTML = canEdit && current
+      ? `<div class="empty-state empty-start"><b>No places yet.</b><br/>Search above for the first place you went — a café, a viewpoint, your hotel.</div>`
+      : '<div class="empty-state">No places yet.</div>';
+  } else if (!show.length) {
     list.innerHTML = '<div class="empty-state">No places match your search.</div>';
   } else {
-    list.innerHTML = show.map(p => {
-      const r = ratings[p.id];
-      const active = state.activeId === p.id;
-      const tripColor = TRIPS[p.trip]?.color;
-      const went = r.visited === 'went';
-      const stars = went
-        ? `<div class="stars">${[1,2,3,4,5].map(n =>
-            `<span class="star ${r.rating >= n ? 'on' : ''}"${state.viewer ? '' : ` onclick="setRating(event,${p.id},${n})"`}>★</span>`).join('')}</div>`
-        : '';
-
-      let body;
-      if (state.viewer) {
-        body = (r.comment && r.comment.trim()) ? `<div class="comment-static">${escapeHtml(r.comment)}</div>` : '';
-      } else if (went) {
-        body = `<div class="comment-wrap">
-             <textarea class="comment-input" rows="2" placeholder="Add a memory from this place…"
-               onclick="event.stopPropagation()" oninput="setComment(${p.id}, this.value)">${escapeHtml(r.comment)}</textarea>
-           </div>`;
-      } else {
-        body = p.note ? `<div class="card-note">${escapeHtml(p.note)}</div>` : '';
-      }
-
-      const actions = state.viewer
-        ? (stars ? `<div class="card-actions">${stars}</div>` : '')
-        : `<div class="card-actions" onclick="event.stopPropagation()">
-            <div class="visited-toggle">
-              <button class="v-btn went ${went ? 'on' : ''}" onclick="setVisited(event,${p.id},'went')">✓ Went</button>
-              <button class="v-btn skip ${r.visited === 'skipped' ? 'on' : ''}" onclick="setVisited(event,${p.id},'skipped')">✗ Skipped</button>
-            </div>
-            ${stars}
-          </div>`;
-
-      return `
-        <div class="place-card ${active ? 'highlighted' : ''}" id="card-${p.id}" onclick="selectCard(${p.id})">
-          <div class="card-top">
-            <span class="cat-icon">${CATS[p.cat]?.icon || '📍'}</span>
-            <span class="card-name">${escapeHtml(p.name)}</span>
-            <div class="trip-dot" style="background:${tripColor}" title="${TRIPS[p.trip]?.label}"></div>
-          </div>
-          ${actions}
-          ${body}
-        </div>`;
-    }).join('');
+    const anyDated = show.some(p => ratings[p.id].date);
+    let html = '';
+    if (anyDated) {
+      const sorted = show.map((p, i) => ({ p, i }))
+        .sort((a, b) => whenKey(a.p).localeCompare(whenKey(b.p)) || a.i - b.i)
+        .map(x => x.p);
+      let lastDate;
+      sorted.forEach(p => {
+        const d = ratings[p.id].date || '';
+        if (d !== lastDate) {
+          html += `<div class="day-head">${d ? escapeHtml(fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })) : 'Unscheduled'}</div>`;
+          lastDate = d;
+        }
+        html += cardHtml(p, canEdit);
+      });
+    } else {
+      html = show.map(p => cardHtml(p, canEdit)).join('');
+    }
+    list.innerHTML = html;
   }
   renderTaste();
+}
+
+function cardHtml(p, canEdit) {
+  const r = ratings[p.id];
+  const active = state.activeId === p.id;
+  const editing = canEdit && state.editingId === p.id;
+  const trip = TRIPS[p.trip] || {};
+  const went = r.visited === 'went';
+  const stars = went
+    ? `<div class="stars">${[1,2,3,4,5].map(n =>
+        `<span class="star ${r.rating >= n ? 'on' : ''}"${canEdit ? ` onclick="setRating(event,${p.id},${n})"` : ''}>★</span>`).join('')}</div>`
+    : '';
+
+  let body;
+  if (!canEdit) {
+    body = (r.comment && r.comment.trim()) ? `<div class="comment-static">${escapeHtml(r.comment)}</div>` : '';
+  } else if (went) {
+    body = `<div class="comment-wrap">
+         <textarea class="comment-input" rows="2" placeholder="Add a memory from this place…"
+           onclick="event.stopPropagation()" oninput="setComment(${p.id}, this.value)">${escapeHtml(r.comment)}</textarea>
+       </div>`;
+  } else {
+    body = p.note ? `<div class="card-note">${escapeHtml(p.note)}</div>` : '';
+  }
+
+  // When: editable date + time for the owner, plain text for viewers.
+  let when = '';
+  if (canEdit) {
+    const min = trip.startDate ? ` min="${escapeHtml(trip.startDate)}"` : '';
+    const max = trip.endDate ? ` max="${escapeHtml(trip.endDate)}"` : '';
+    when = `<div class="card-when" onclick="event.stopPropagation()">
+        <span class="when-ico" aria-hidden="true">📅</span>
+        <input type="date" class="when-date" aria-label="Date visited" value="${escapeHtml(r.date || '')}"${min}${max}
+          onchange="setWhen(${p.id},'date',this.value)" onblur="resortIfNeeded()">
+        <input type="time" class="when-time" aria-label="Time visited" value="${escapeHtml(r.time || '')}"
+          onchange="setWhen(${p.id},'time',this.value)" onblur="resortIfNeeded()">
+      </div>`;
+  } else if (fmtWhen(r)) {
+    when = `<div class="card-when static">📅 ${escapeHtml(fmtWhen(r))}</div>`;
+  }
+
+  const actions = !canEdit
+    ? (stars ? `<div class="card-actions">${stars}</div>` : '')
+    : `<div class="card-actions" onclick="event.stopPropagation()">
+        <div class="visited-toggle">
+          <button class="v-btn went ${went ? 'on' : ''}" onclick="setVisited(event,${p.id},'went')">✓ Went</button>
+          <button class="v-btn skip ${r.visited === 'skipped' ? 'on' : ''}" onclick="setVisited(event,${p.id},'skipped')">✗ Skipped</button>
+        </div>
+        ${stars}
+      </div>`;
+
+  const editBtn = canEdit
+    ? `<button class="card-more ${editing ? 'on' : ''}" onclick="toggleEdit(event,${p.id})" title="Edit place" aria-label="Edit place">⋯</button>`
+    : '';
+  const editPanel = editing ? `
+    <div class="card-edit" onclick="event.stopPropagation()">
+      <label class="edit-field">Category
+        <select onchange="setCat(${p.id}, this.value)">
+          ${Object.keys(CATS).map(c => `<option value="${c}" ${p.cat === c ? 'selected' : ''}>${CATS[c].icon} ${CATS[c].label}</option>`).join('')}
+        </select>
+      </label>
+      <div class="edit-hint">📍 Pin in the wrong spot? Drag it on the map.</div>
+      <div class="edit-row">
+        <button class="edit-delete" onclick="deletePlace(${p.id})">Delete place</button>
+        <button class="edit-done" onclick="toggleEdit(event,${p.id})">Done</button>
+      </div>
+    </div>` : '';
+
+  return `
+    <div class="place-card ${active ? 'highlighted' : ''} ${editing ? 'editing' : ''}" id="card-${p.id}" onclick="selectCard(${p.id})">
+      <div class="card-top">
+        <span class="cat-icon">${CATS[p.cat]?.icon || '📍'}</span>
+        <span class="card-name">${escapeHtml(p.name)}</span>
+        <div class="trip-dot" style="background:${safeColor(trip.color)}" title="${escapeHtml(trip.label || '')}"></div>
+        ${editBtn}
+      </div>
+      ${when}
+      ${actions}
+      ${body}
+      ${editPanel}
+    </div>`;
 }
 
 function selectCard(id) {
   state.activeId = id;
   const p = places.find(x => x.id === id);
-  if (p) { map.setView([p.lat, p.lng], 14, { animate: true }); markers[id].openPopup(); }
+  if (p) { map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14), { animate: true }); markers[id].openPopup(); }
   render();
 }
 function setVisited(e, id, val) {
@@ -432,6 +527,45 @@ function setComment(id, val) {
   markDirty();
   const m = markers[id];
   if (m && m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(places.find(p => p.id === id)));
+}
+// Saves immediately but only re-sorts the list on blur — re-rendering mid-typing would steal focus.
+let resortPending = false;
+function setWhen(id, field, val) {
+  if (state.viewer) return;
+  ratings[id][field] = val || '';
+  resortPending = true;
+  markDirty();
+  const m = markers[id];
+  if (m && m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(places.find(p => p.id === id)));
+}
+function resortIfNeeded() { if (resortPending) { resortPending = false; render(); } }
+function toggleEdit(e, id) {
+  e.stopPropagation();
+  state.editingId = state.editingId === id ? null : id;
+  state.activeId = id;
+  const p = places.find(x => x.id === id);
+  if (p && state.editingId) map.setView([p.lat, p.lng], Math.max(map.getZoom(), 15), { animate: true });
+  render();
+}
+function setCat(id, cat) {
+  if (state.viewer || !CATS[cat]) return;
+  const p = places.find(x => x.id === id);
+  if (!p) return;
+  p.cat = cat;
+  render();
+  markDirty();
+}
+function deletePlace(id) {
+  if (state.viewer) return;
+  const p = places.find(x => x.id === id);
+  if (!p || !confirm(`Delete "${p.name}" from this trip?`)) return;
+  places = places.filter(x => x.id !== id);
+  delete ratings[id];
+  if (markers[id]) { map.removeLayer(markers[id]); delete markers[id]; }
+  if (state.editingId === id) state.editingId = null;
+  if (state.activeId === id) state.activeId = null;
+  render();
+  markDirty();
 }
 
 function renderTaste() {
@@ -482,6 +616,9 @@ function showApp() {
     ? `<div class="viewer-badge">👀 Shared map · <a href="/">Make your own</a></div>`
     : (isDemo ? `<a class="demo-cta" href="#get-started" onclick="goToUpload();return false;">✦ Map my own trip</a>` : '');
   if (state.viewer || isDemo) setSaveStatus('');
+  // Adding places (search costs API calls) and editing the trip are for saved maps the owner opened.
+  document.body.classList.toggle('can-add', !!current && !state.viewer && !isDemo);
+  closeAddResults();
 
   if (!mapInited) { initMap(); mapInited = true; } else { rebuildMarkers(); }
   renderTripTabs();
@@ -532,7 +669,7 @@ function enterDemo({ push = true } = {}) {
       : { visited: null, rating: 0, comment: p.note || '' };
   });
   isDemo = true;
-  state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
   state.loadedKey = 'demo';
   document.getElementById('searchInput').value = '';
   showApp();
@@ -594,9 +731,11 @@ async function openMap(id, { asViewer = false, history: hist = 'replace' } = {})
 
 function splitPlaces(rawPlaces) {
   const ps = [], rs = {};
-  rawPlaces.forEach(({ visited, rating, comment, ...p }) => {
+  rawPlaces.forEach(({ visited, rating, comment, date, time, ...p }) => {
+    p.id = Number(p.id);   // ids end up in inline handlers — never let a string through
+    if (!Number.isFinite(p.id)) return;
     ps.push(p);
-    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '' };
+    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '', date: date || '', time: time || '' };
   });
   return { ps, rs };
 }
@@ -609,7 +748,7 @@ function loadOwnerData(id, token, data) {
   upsertMyMap({ id, token, ...mapSummary(data), updatedAt: data.updatedAt });
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
-  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   state.loadedKey = 'map:' + id;
   document.getElementById('searchInput').value = '';
@@ -623,11 +762,255 @@ function loadViewerData(data, id) {
   current = null;
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
-  state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.viewer = true; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   state.loadedKey = 'map:' + id;
   document.getElementById('searchInput').value = '';
   showApp();
+}
+
+// ══════════════════ ADD A PLACE (search) ══════════════════
+// Cost controls on this side: wait for 3+ characters and a 300ms typing pause, cancel stale
+// requests, reuse results for queries already typed, and group everything typed before a pick
+// into one Google "session" (one session token, ended by the details call).
+const addInput = document.getElementById('addInput');
+const addResultsEl = document.getElementById('addResults');
+let addSession = null, addTimer = null, addAbort = null, addItems = [], addIndex = -1;
+const addCache = new Map();   // `${session-agnostic query}` -> suggestions (for this page load)
+
+function newSessionToken() {
+  return (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''));
+}
+
+function searchBias() {
+  const pts = places.filter(p => state.trip === 'all' || p.trip === state.trip);
+  if (pts.length) {
+    return { lat: pts.reduce((s, p) => s + p.lat, 0) / pts.length, lng: pts.reduce((s, p) => s + p.lng, 0) / pts.length };
+  }
+  if (map && map.getZoom() >= 8) { const c = map.getCenter(); return { lat: c.lat, lng: c.lng }; }
+  return undefined;
+}
+
+function closeAddResults() {
+  addItems = []; addIndex = -1;
+  addResultsEl.innerHTML = ''; addResultsEl.classList.remove('show');
+}
+
+function showAddMessage(text, isErr) {
+  addItems = []; addIndex = -1;
+  addResultsEl.innerHTML = `<div class="add-msg ${isErr ? 'err' : ''}">${escapeHtml(text)}</div>`;
+  addResultsEl.classList.add('show');
+}
+
+function showAddResults(items) {
+  addItems = items; addIndex = items.length ? 0 : -1;
+  if (!items.length) { showAddMessage('No matches — try adding the city, e.g. "Café Matuca Bogotá".'); return; }
+  addResultsEl.innerHTML = items.map((s, i) => `
+    <button type="button" class="add-result ${i === addIndex ? 'on' : ''}" data-i="${i}">
+      <span class="ar-main">${escapeHtml(s.main)}</span>
+      <span class="ar-sec">${escapeHtml(s.secondary)}</span>
+    </button>`).join('') + '<div class="add-attrib">Search by Google</div>';
+  addResultsEl.classList.add('show');
+}
+
+function highlightAdd(i) {
+  if (!addItems.length) return;
+  addIndex = (i + addItems.length) % addItems.length;
+  addResultsEl.querySelectorAll('.add-result').forEach((b, j) => b.classList.toggle('on', j === addIndex));
+}
+
+addInput.addEventListener('input', () => {
+  clearTimeout(addTimer);
+  const q = addInput.value.trim();
+  if (q.length < 3) { if (addAbort) addAbort.abort(); closeAddResults(); return; }
+  const cacheKey = q.toLowerCase() + '|' + state.trip;
+  if (addCache.has(cacheKey)) { showAddResults(addCache.get(cacheKey)); return; }
+  addTimer = setTimeout(() => runAutocomplete(q, cacheKey), 300);
+});
+
+addInput.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown') { e.preventDefault(); highlightAdd(addIndex + 1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); highlightAdd(addIndex - 1); }
+  else if (e.key === 'Enter') { e.preventDefault(); if (addItems[addIndex]) pickSuggestion(addItems[addIndex]); }
+  else if (e.key === 'Escape') { closeAddResults(); addInput.blur(); }
+});
+
+addResultsEl.addEventListener('mousedown', e => e.preventDefault());   // keep input focus while clicking
+addResultsEl.addEventListener('click', e => {
+  const b = e.target.closest('.add-result');
+  if (b && addItems[+b.dataset.i]) pickSuggestion(addItems[+b.dataset.i]);
+});
+addInput.addEventListener('blur', () => setTimeout(closeAddResults, 150));
+addInput.addEventListener('focus', () => { if (addInput.value.trim().length >= 3) addInput.dispatchEvent(new Event('input')); });
+
+async function runAutocomplete(q, cacheKey) {
+  if (!addSession) addSession = newSessionToken();
+  if (addAbort) addAbort.abort();
+  addAbort = new AbortController();
+  try {
+    const res = await fetch('/api/places/autocomplete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ input: q, sessionToken: addSession, bias: searchBias() }),
+      signal: addAbort.signal,
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || 'Search is unavailable right now.');
+    addCache.set(cacheKey, out.suggestions || []);
+    if (addInput.value.trim() === q && document.activeElement === addInput) showAddResults(out.suggestions || []);
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    showAddMessage(e.message === 'Failed to fetch' ? 'You seem to be offline.' : e.message, true);
+  }
+}
+
+async function pickSuggestion(s) {
+  const existing = places.find(p => p.placeId === s.placeId && (state.trip === 'all' || p.trip === state.trip));
+  if (existing) {
+    addInput.value = ''; closeAddResults();
+    selectCard(existing.id);
+    document.getElementById('card-' + existing.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  const session = addSession || newSessionToken();
+  addSession = null;   // a details call ends the session; the next search starts a new one
+  showAddMessage(`Adding ${s.main}…`);
+  try {
+    const qs = new URLSearchParams({ id: s.placeId, session, name: s.main });
+    const res = await fetch('/api/places/details?' + qs);
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.error || "Couldn't add that place.");
+    addInput.value = '';
+    closeAddResults();
+    addPlace({ ...d, name: s.main });
+  } catch (e) {
+    showAddMessage(e.message === 'Failed to fetch' ? 'You seem to be offline.' : e.message, true);
+  }
+}
+
+function nextPlaceId() { return places.reduce((m, p) => Math.max(m, p.id), 0) + 1; }
+
+// New places default to the date of the last place added to this trip (people tend to add in
+// order), or today if today falls inside the trip's dates.
+function defaultDate(tripKey) {
+  const last = [...places].reverse().find(p => p.trip === tripKey && ratings[p.id]?.date);
+  if (last) return ratings[last.id].date;
+  const t = TRIPS[tripKey] || {};
+  const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (t.startDate && today >= t.startDate && (!t.endDate || today <= t.endDate)) return today;
+  return '';
+}
+
+function addPlace(d) {
+  const trip = (state.trip !== 'all' && TRIPS[state.trip]) ? state.trip : Object.keys(TRIPS)[0];
+  const id = nextPlaceId();
+  const p = { id, trip, name: d.name, cat: CATS[d.cat] ? d.cat : 'activity', lat: d.lat, lng: d.lng,
+              city: d.city || null, placeId: d.placeId, address: d.address || '', note: '' };
+  places.push(p);
+  ratings[id] = { visited: 'went', rating: 0, comment: '', date: defaultDate(trip), time: '' };
+  createMarker(p);
+  state.cat = 'all'; state.query = ''; document.getElementById('searchInput').value = '';
+  state.activeId = id; state.editingId = null;
+  map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14), { animate: true });
+  render();
+  markDirty();
+  const card = document.getElementById('card-' + id);
+  if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card.classList.add('just-added'); }
+}
+
+// ══════════════════ NEW TRIP / EDIT TRIP ══════════════════
+let tripModalMode = 'create';
+
+function openNewTrip() {
+  tripModalMode = 'create';
+  document.getElementById('tripModalTitle').textContent = 'Start a trip';
+  document.getElementById('tripModalSub').textContent = 'Name it now — add places, dates and notes as you go. You can change all of this later.';
+  document.getElementById('tmName').value = '';
+  document.getElementById('tmStart').value = '';
+  document.getElementById('tmEnd').value = '';
+  document.getElementById('tmSubmit').textContent = 'Create trip';
+  openTripModal();
+}
+
+function openEditTrip() {
+  if (!current) return;
+  const key = (state.trip !== 'all' && TRIPS[state.trip]) ? state.trip : Object.keys(TRIPS)[0];
+  const t = TRIPS[key];
+  if (!t) return;
+  tripModalMode = 'edit:' + key;
+  document.getElementById('tripModalTitle').textContent = 'Edit trip';
+  document.getElementById('tripModalSub').textContent = 'Dates are optional — they limit which days you can pick for each place.';
+  document.getElementById('tmName').value = t.label || '';
+  document.getElementById('tmStart').value = t.startDate || '';
+  document.getElementById('tmEnd').value = t.endDate || '';
+  document.getElementById('tmSubmit').textContent = 'Save';
+  openTripModal();
+}
+
+function openTripModal() {
+  const st = document.getElementById('tmStatus');
+  st.textContent = ''; st.classList.remove('err');
+  document.getElementById('tmSubmit').disabled = false;
+  document.getElementById('tripModal').classList.add('show');
+  setTimeout(() => document.getElementById('tmName').focus(), 30);
+}
+
+function closeTripModal(e) {
+  if (!e || e.target === document.getElementById('tripModal'))
+    document.getElementById('tripModal').classList.remove('show');
+}
+
+document.getElementById('tmStart').addEventListener('change', e => {
+  const end = document.getElementById('tmEnd');
+  end.min = e.target.value || '';
+  if (e.target.value && (!end.value || end.value < e.target.value)) end.value = e.target.value;
+});
+
+async function submitTripModal(e) {
+  e.preventDefault();
+  const label = document.getElementById('tmName').value.trim();
+  const startDate = document.getElementById('tmStart').value;
+  const endDate = document.getElementById('tmEnd').value;
+  const st = document.getElementById('tmStatus');
+  st.classList.add('err');
+  if (!label) { st.textContent = 'Give your trip a name.'; return false; }
+  if (startDate && endDate && endDate < startDate) { st.textContent = 'The end date is before the start date.'; return false; }
+  st.textContent = ''; st.classList.remove('err');
+
+  if (tripModalMode.startsWith('edit:')) {
+    const key = tripModalMode.slice(5);
+    TRIPS[key] = { ...TRIPS[key], label, startDate: startDate || undefined, endDate: endDate || undefined };
+    renderTripTabs(); render(); markDirty();
+    closeTripModal();
+    return false;
+  }
+
+  const key = slugify(label);
+  const trips = { [key]: { label, color: colorFor(key), emoji: '📍', startDate: startDate || undefined, endDate: endDate || undefined } };
+  const btn = document.getElementById('tmSubmit');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Creating…';
+  try {
+    const res = await fetch('/api/maps', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trips, places: [] }),
+    });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || 'Could not create your trip.');
+    const data = { trips, places: [], updatedAt: out.updatedAt };
+    flushSave();
+    loadOwnerData(out.id, out.editToken, data);
+    lsSet(lsCopyKey(out.id), { data: { trips, places: [] }, localAt: Date.now(), synced: true });
+    history.pushState({ inApp: true, mapId: out.id }, '', '/?m=' + out.id);
+    setSaveStatus('saved');
+    closeTripModal();
+    track('trip_started', out.id);
+    setTimeout(() => addInput.focus(), 120);
+  } catch (err) {
+    st.textContent = err.message === 'Failed to fetch' ? 'You seem to be offline.' : err.message;
+    st.classList.add('err');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Create trip';
+  }
+  return false;
 }
 
 // ══════════════════ MY TRIPS (landing page list of maps this browser can edit) ══════════════════
@@ -654,7 +1037,7 @@ function renderMyTrips() {
         <span class="mt-meta">${m.count != null ? `${m.count} places · ${m.visited || 0} visited` : 'Not opened yet'}${m.updatedAt ? ' · edited ' + timeAgo(m.updatedAt) : ''}</span>
       </button>
       <button class="mt-forget" data-id="${escapeHtml(m.id)}" title="Remove from this browser" aria-label="Remove from this browser">✕</button>
-    </div>`).join('');
+    </div>`).join('') + `<button class="mt-new" onclick="openNewTrip()">＋ New trip</button>`;
 }
 
 document.getElementById('myTripsGrid').addEventListener('click', e => {
@@ -671,11 +1054,8 @@ document.getElementById('myTripsGrid').addEventListener('click', e => {
 
 // ══════════════════ SHARE ══════════════════
 function buildMapPayload(trips = TRIPS, ps = places, rs = ratings) {
-  const usedTrips = new Set(ps.map(p => p.trip));
-  const outTrips = {};
-  usedTrips.forEach(t => { if (trips[t]) outTrips[t] = trips[t]; });
   return {
-    trips: outTrips,
+    trips: { ...trips },   // all trips, even empty ones — a new trip starts with no places
     places: ps.map(p => ({ ...p, ...rs[p.id] })),
   };
 }
@@ -999,7 +1379,7 @@ async function confirmImport() {
   lsSet(lsCopyKey(out.id), { data: payload, localAt: Date.now(), synced: true });
 
   isDemo = false;
-  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null;
+  state.viewer = false; state.cat = 'all'; state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = trip;
   state.loadedKey = 'map:' + out.id;
   document.getElementById('searchInput').value = '';
