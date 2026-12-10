@@ -342,11 +342,8 @@
         </div>
       </div>
       <div class="filters" id="filters"></div>
+      <div class="filters day-filters" id="dayFilters" hidden></div>
       <div class="place-list" id="placeList"></div>
-      <div class="taste-panel">
-        <div class="taste-title">Taste Profile</div>
-        <div id="tasteContent"><div class="taste-empty">Rate places you visited to build your profile.</div></div>
-      </div>
     </div>
   </div>
 </div>
@@ -390,7 +387,7 @@
 <div class="modal-overlay" id="modalOverlay" onclick="closeShare(event)">
   <div class="modal" onclick="event.stopPropagation()">
     <h2>Share your map 🗺️</h2>
-    <p>Friends see where you've been, what you loved, and the notes you kept — only visited places are shown. The link stays the same as you keep editing.</p>
+    <p>Friends see where you've been, what you loved, and the notes you kept. The link stays the same as you keep editing.</p>
     <div class="modal-summary" id="modalSummary"></div>
     <div id="modalLinks">
       <div class="modal-link-label">View-only link — send this to friends</div>

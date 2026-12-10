@@ -8,7 +8,7 @@ async function load(env, id) {
 }
 
 // GET /api/maps/:id — with a valid X-Edit-Token header returns the full map (owner);
-// otherwise only visited places (viewer).
+// otherwise the read-only viewer view.
 export async function onRequestGet({ params, request, env }) {
   const record = await load(env, params.id);
   if (!record) return json({ error: 'Map not found.' }, 404);

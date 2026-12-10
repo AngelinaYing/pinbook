@@ -12,7 +12,7 @@ A personal travel journal on a map: start a trip, pin the places you went, put t
 2. **Add a place you went…** — type 3+ characters, pick a suggestion; the pin drops on the map. Search runs through `/api/places/*` (Google Places Autocomplete + Place Details, cost-capped — see "Search costs").
 3. Each place card (owner only) has a **⠿ handle**: drag it to reorder the list (mouse or touch, the list autoscrolls), or focus it and press ↑/↓. The list order is the visit order. With a filter on, only the cards shown swap among themselves. A visit **date** is optional ("📅 Add date" on the card, limited to the trip's dates, ✕ to remove); it is only a label and doesn't change the order. Viewers see it too.
 4. Visited places become the trip's **route** in list order: numbered stops in the trip's color, arrows between stops (dashed for jumps over 100 km), with a **Route on/off** toggle on the map.
-5. **📷 Add photos** on a visited place (up to 10). They're shrunk in the browser (≤1600px JPEG + thumbnail, EXIF/GPS stripped) and stored in R2; tap a thumbnail for the full-screen viewer. Removing a photo or its place deletes it from storage.
+5. **📷 Add photos** on a place (up to 10). They're shrunk in the browser (≤1600px JPEG + thumbnail, EXIF/GPS stripped) and stored in R2; tap a thumbnail for the full-screen viewer. Removing a photo or its place deletes it from storage.
 6. **Sharing:** a shared link unfurls in iMessage/WhatsApp/Slack with the trip name, a summary and a photo. Friends can tap **Open in Google Maps** on any place and use the **★ Top picks** filter (4★+).
 7. **⋯** on a card opens the edit panel: change category, drag the pin on the map to fix its location, delete the place. **✎ Edit trip** renames the trip / changes its dates.
 
@@ -22,7 +22,7 @@ A personal travel journal on a map: start a trip, pin the places you went, put t
 3. The browser looks places up in batches of 10 (4 at a time) through `/api/import`, with a progress bar. Each saved place's Takeout link contains its Google feature id, which *is* its place id (`ChIJ…` is that id base64-encoded), so the server asks Place Details (Essentials fields) for exactly that place — one cheap call, no search. Only rows without a usable link fall back to a free ID-only Text Search + the same details call; a search hit that isn't the linked place is flagged "low confidence". Each batch is one Function call because a Function may only make ~50 outgoing requests on the free plan. The first batch of a list sets a soft location bias for the rest; matches far (>1,500 km) from the rest of a regional list are flagged — e.g. a "Byodo-In Temple" saved in a Japan list that is really the Hawaii replica.
 4. Review the results per trip, grouped by city — uncheck anything you didn't actually visit (it stays on the map, just faded), retry anything unmatched or flagged with a better name.
 5. Confirming the review saves the map on the server right away. Rating and notes autosave as you go (a local backup copy covers closed tabs and offline moments).
-6. **Share Map** shows two links: a **view-only link** for friends (visited places only, stays the same as you keep editing) and a **private edit link** (`/?m=<id>#k=<token>`) — the only way back into editing from another browser or device, since there are no accounts.
+6. **Share Map** shows two links: a **view-only link** for friends (read-only, stays the same as you keep editing) and a **private edit link** (`/?m=<id>#k=<token>`) — the only way back into editing from another browser or device, since there are no accounts.
 7. The landing page lists **My trips** — every map this browser can edit.
 
 ## Stack
@@ -43,7 +43,7 @@ public/
 functions/
   api/import.js        POST: one batch (≤15) of saved-list rows -> places (Place Details Essentials, cached by CID in KV)
   api/maps/index.js     POST: create a saved map, returns { id, editToken, url, editUrl }
-  api/maps/[id].js       GET: owner view with a valid X-Edit-Token header, else visited-only viewer view
+  api/maps/[id].js       GET: owner view with a valid X-Edit-Token header, else read-only viewer view
                          PUT: update the map (requires X-Edit-Token)
   api/event.js           POST: client-side usage counters (allowlisted event names)
   api/places/autocomplete.js  POST: search suggestions (Google Places Autocomplete, session-token billed)

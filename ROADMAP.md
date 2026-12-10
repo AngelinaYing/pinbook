@@ -11,7 +11,7 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 ### ✅ Phase 1 — Foundation (shipped Dec 2026)
 - Maps are saved on the server as soon as an import is confirmed; edits autosave (debounced 2.5s) with a local backup copy that's pushed on next open if a save never landed.
 - Ownership without accounts: secret edit token (only its hash is stored), kept in `localStorage` and in a private edit link `/?m=<id>#k=<token>`.
-- Stable share link per map; viewers get a server-filtered, visited-only, read-only view. "Preview as a friend" (`&view=1`).
+- Stable share link per map; viewers get a server-built read-only view. "Preview as a friend" (`&view=1`).
 - **My trips** list on the landing page (+ nav link).
 - Usage counters via Workers Analytics Engine (`scripts/stats.sh`).
 - Basemap switched from CARTO (now requires an API key) to OpenStreetMap tiles.
@@ -32,9 +32,9 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Ideas not done: animated "play the trip", a printable itinerary.
 
 ### ✅ Phase 4 — Photos per place (shipped Dec 2026)
-- Up to 10 photos per visited place (300 per map). The browser shrinks each one before upload — JPEG ≤1600px (~100–400 KB) plus a ≤400px thumbnail — which also strips EXIF/GPS. JPEG rather than WebP because Safari can't encode WebP from a canvas.
+- Up to 10 photos per place (300 per map). The browser shrinks each one before upload — JPEG ≤1600px (~100–400 KB) plus a ≤400px thumbnail — which also strips EXIF/GPS. JPEG rather than WebP because Safari can't encode WebP from a canvas.
 - Stored in R2 (`PHOTOS` binding, bucket `pinbook-photos`); served by `/api/photos/<map>/<id>.jpg` with year-long caching. Server checks the edit token, sizes, and that files really are JPEGs.
-- Thumbnail strip on cards, first photo in the pin popup, full-screen viewer (arrows / swipe / Esc). Viewers see photos of visited places.
+- Thumbnail strip on cards, first photo in the pin popup, full-screen viewer (arrows / swipe / Esc). Viewers see the photos too.
 - Removing a photo or deleting its place deletes it from R2 on the next save.
 - Not done: captions, reordering, a cover photo per trip, HEIC in Chrome (Safari/iPhone convert automatically).
 
@@ -47,9 +47,9 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Not done: importing into an *existing* map, visit dates from Takeout (it has none), Google's "Labeled"/"Starred" GeoJSON files.
 
 ### ✅ Phase 6 — Sharing polish (shipped Dec 2026)
-- Link-preview cards: `functions/index.js` fills the Open Graph / Twitter tags per shared map (trip name, "N places · Top picks: …", a photo from the best-rated place with one, else `public/og.png`). Built from the viewer view, so unvisited places never leak. Map pages are `noindex`.
+- Link-preview cards: `functions/index.js` fills the Open Graph / Twitter tags per shared map (trip name, "N places · Top picks: …", a photo from the best-rated place with one, else `public/og.png`). Built from the viewer view. Map pages are `noindex`.
 - "Open in Google Maps" on each place (popup, viewer cards, selected owner card): by Place ID, then Takeout CID, then coordinates.
-- "★ Top picks" filter chip (visited + rated 4★+), combinable with a category.
+- "★ Top picks" filter chip (rated 4★+), combinable with a category.
 - Not done: export map as image/PDF; a per-map rendered map image for previews (would need a rendering service).
 
 ## Known limitations

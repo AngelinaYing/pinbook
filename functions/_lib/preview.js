@@ -1,5 +1,5 @@
 // Link-preview (Open Graph / Twitter card) text for a shared map. Built from the viewer view only,
-// so a preview never reveals places the owner didn't mark as visited.
+// so a preview never shows more than a friend with the link would see.
 
 const SITE_DESC = 'Pin where you went, note what you loved, and share the whole trip with one link.';
 

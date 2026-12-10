@@ -67,11 +67,12 @@ export async function readMapBody(request) {
   return { data: { trips, places } };
 }
 
-// What a non-owner is allowed to see: visited places only, no internal fields.
+// What a non-owner is allowed to see: every place (a place on the map is one the owner went to),
+// no internal fields. `visited` is a leftover from when places could be marked "skipped".
 export function viewerView(record) {
   return {
     trips: record.trips || {},
-    places: (record.places || []).filter(p => p.visited === 'went'),
+    places: (record.places || []).map(({ visited, ...p }) => p),
     updatedAt: record.updatedAt || record.createdAt || null,
     canEdit: false,
   };

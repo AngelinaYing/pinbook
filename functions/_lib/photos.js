@@ -5,7 +5,7 @@
 //   <mapId>/<photoId>      full size
 //   <mapId>/<photoId>_t    thumbnail
 // and a place lists its photo ids in `photos` (saved with the map in KV). Photo ids are random
-// and unguessable; anyone with a map's share link can see the photos of its visited places.
+// and unguessable; anyone with a map's share link can see the photos of its places.
 // Removing an id from the map (or deleting the place) deletes the objects on the next save.
 
 export const MAX_PHOTOS_PER_PLACE = 10;

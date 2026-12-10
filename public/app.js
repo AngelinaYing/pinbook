@@ -68,37 +68,42 @@ const PLACES_DEMO = [
   { id:69, trip:'yosemite2023', name:'Tunnel View',                 cat:'nature',       lat:37.7186, lng:-119.6785, note:'Driveable' },
 ];
 
-// Pre-seeded visited/rating/comment for the demo, so it opens looking like a lived-in trip
+// Pre-seeded rating/comment for the demo, so it opens looking like a lived-in trip
 // journal instead of an empty imported list. Places not listed here stay unrated and clickable.
 const DEMO_RATINGS = {
-  20: { visited: 'went', rating: 4, comment: 'Live salsa till 2am, the dance floor packed the second the band started.' },
-  21: { visited: 'went', rating: 3, comment: "Fine mall, mostly went for the food court Catalina swore by." },
-  22: { visited: 'went', rating: 5, comment: 'Driver-recommended salsa spot 💃 — best night of the trip, hands down.' },
-  29: { visited: 'went', rating: 4, comment: 'The mondongo (tripe soup) is a whole event. Came hungry, left stuffed.' },
-  30: { visited: 'went', rating: 4, comment: 'Street-food stall recommendation that turned into the best $4 I spent all trip.' },
-  32: { visited: 'went', rating: 5, comment: 'Tasting menu that made me reconsider what Colombian food even is.' },
-  34: { visited: 'went', rating: 5, comment: 'Bella strongly recommends ⭐ — she was right. Best meal of the whole trip.' },
-  35: { visited: 'went', rating: 4, comment: "Chunky bronze cats and horses everywhere — Botero's sense of humor in public art form." },
-  36: { visited: 'went', rating: 5, comment: "Used to be one of Medellín's most dangerous barrios — now has outdoor escalators and a park. Wild turnaround." },
-  48: { visited: 'went', rating: 4, comment: 'Wandered onto campus on a whim — beautiful buildings, steep walk back down.' },
-  51: { visited: 'skipped', rating: 0, comment: '⚠️ Everyone told us to skip this one — glad we listened.' },
-  53: { visited: 'went', rating: 5, comment: "Bogotá's best artisan market — bought way more than I planned to carry home." },
-  55: { visited: 'went', rating: 5, comment: 'Sunset from the top of Bogotá — bought tickets a day early, glad we did, the line was long.' },
-  57: { visited: 'went', rating: 4, comment: 'Clean, social, good breakfast — solid home base for Bogotá.' },
-  58: { visited: 'went', rating: 4, comment: 'Rooftop bar made this the easiest hostel to make friends at.' },
-  59: { visited: 'went', rating: 5, comment: "One of South America's biggest clubs — multiple rooms, multiple genres, we didn't leave till sunrise." },
-  60: { visited: 'went', rating: 5, comment: 'Round trip 6h — legs were done, the view was not overrated.' },
-  62: { visited: 'went', rating: 4, comment: 'Quiet cabin outside the park, 20 min to the entrance — worth the tradeoff for the price.' },
-  63: { visited: 'went', rating: 5, comment: 'Face to face with Half Dome at golden hour. Drive up, no hike required — almost feels like cheating.' },
-  65: { visited: 'went', rating: 4, comment: "Pull-off on the way out of the valley — great for sunset, easy to miss if you're not looking." },
-  66: { visited: 'went', rating: 4, comment: 'Watched a tiny dot of a climber inch up the face through binoculars for way too long.' },
-  68: { visited: 'went', rating: 3, comment: "Short walk from the parking lot — nice, but skip if you've already seen the bigger falls." },
-  69: { visited: 'went', rating: 5, comment: "The classic postcard shot of the valley. Pull over, it's worth the two minutes." },
+  20: { rating: 4, comment: 'Live salsa till 2am, the dance floor packed the second the band started.' },
+  21: { rating: 3, comment: "Fine mall, mostly went for the food court Catalina swore by." },
+  22: { rating: 5, comment: 'Driver-recommended salsa spot 💃 — best night of the trip, hands down.' },
+  29: { rating: 4, comment: 'The mondongo (tripe soup) is a whole event. Came hungry, left stuffed.' },
+  30: { rating: 4, comment: 'Street-food stall recommendation that turned into the best $4 I spent all trip.' },
+  32: { rating: 5, comment: 'Tasting menu that made me reconsider what Colombian food even is.' },
+  34: { rating: 5, comment: 'Bella strongly recommends ⭐ — she was right. Best meal of the whole trip.' },
+  35: { rating: 4, comment: "Chunky bronze cats and horses everywhere — Botero's sense of humor in public art form." },
+  36: { rating: 5, comment: "Used to be one of Medellín's most dangerous barrios — now has outdoor escalators and a park. Wild turnaround." },
+  48: { rating: 4, comment: 'Wandered onto campus on a whim — beautiful buildings, steep walk back down.' },
+  53: { rating: 5, comment: "Bogotá's best artisan market — bought way more than I planned to carry home." },
+  55: { rating: 5, comment: 'Sunset from the top of Bogotá — bought tickets a day early, glad we did, the line was long.' },
+  57: { rating: 4, comment: 'Clean, social, good breakfast — solid home base for Bogotá.' },
+  58: { rating: 4, comment: 'Rooftop bar made this the easiest hostel to make friends at.' },
+  59: { rating: 5, comment: "One of South America's biggest clubs — multiple rooms, multiple genres, we didn't leave till sunrise." },
+  60: { rating: 5, comment: 'Round trip 6h — legs were done, the view was not overrated.' },
+  62: { rating: 4, comment: 'Quiet cabin outside the park, 20 min to the entrance — worth the tradeoff for the price.' },
+  63: { rating: 5, comment: 'Face to face with Half Dome at golden hour. Drive up, no hike required — almost feels like cheating.' },
+  65: { rating: 4, comment: "Pull-off on the way out of the valley — great for sunset, easy to miss if you're not looking." },
+  66: { rating: 4, comment: 'Watched a tiny dot of a climber inch up the face through binoculars for way too long.' },
+  68: { rating: 3, comment: "Short walk from the parking lot — nice, but skip if you've already seen the bigger falls." },
+  69: { rating: 5, comment: "The classic postcard shot of the valley. Pull over, it's worth the two minutes." },
 };
 
-// Visit order of the demo's visited places, so the demo opens with a route
+// The demo shows only these places, in this visit order, so it opens with a route
 // (Bogotá → flight → Medellín; Yosemite). Invented, like DEMO_RATINGS.
 const DEMO_ORDER = [57, 48, 55, 22, 21, 20, 59, 53, 58, 29, 35, 36, 30, 34, 32, 62, 68, 69, 65, 60, 66, 63];
+// Visit dates, so the demo's list opens grouped by day. Invented too.
+const DEMO_DATES = {
+  '2025-03-14': [57, 48, 55], '2025-03-15': [22, 21, 20], '2025-03-16': [59, 53],
+  '2025-03-17': [58, 29, 35, 36], '2025-03-18': [30, 34], '2025-03-19': [32],
+  '2023-07-08': [62, 68, 69, 65], '2023-07-09': [60, 66, 63],
+};
 
 // ══════════════════ LIVE STATE (populated by the demo, an import, or a shared link) ══════════════════
 let TRIPS = {};
@@ -106,11 +111,12 @@ let places = [];
 let ratings = {};
 let isDemo = false;
 // loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
-const state = { dateOpenId: null, trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null, top: false };
+const state = { dateOpenId: null, trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null, top: false,
+  day: 'all', collapsed: new Set() };   // day: 'all' | 'YYYY-MM-DD' | 'none' (undated); collapsed: list sections folded shut
 
 // ══════════════════ SAVED MAPS ══════════════════
 // The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
-// can edit ({ id, token, title, count, visited, updatedAt }) plus a backup copy of each map, so
+// can edit ({ id, token, title, count, updatedAt }) plus a backup copy of each map, so
 // edits that never reached the server (tab closed mid-save, offline) aren't lost.
 // `current` is the map being edited in this tab — null in demo and viewer mode.
 let current = null;   // { id, token, dirty, saved, inFlight }
@@ -135,7 +141,6 @@ function mapSummary(data) {
   return {
     title: Object.values(data.trips || {}).map(t => t.label).join(' · ') || 'Untitled trip',
     count: ps.length,
-    visited: ps.filter(p => p.visited === 'went').length,
   };
 }
 function viewUrl(id) { return `${location.origin}/?m=${id}`; }
@@ -223,8 +228,8 @@ const markers = {};
 
 function initMap() {
   map = L.map('map', { zoomControl: true }).setView([12, -82], 4);
-  // OpenStreetMap's standard tiles, softened with a CSS filter (.osm-tiles in style.css) to keep the
-  // original light, muted look. CARTO's free basemaps (used before) started requiring an API key in
+  // OpenStreetMap's standard tiles in full colour, lightly warmed by a CSS filter (.osm-tiles in
+  // style.css). CARTO's free basemaps (used before) started requiring an API key in
   // late 2026. OSM's tile policy is fine for light traffic; switch to a keyed provider if traffic grows.
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
@@ -278,7 +283,6 @@ function safeColor(c) { return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#e8520a'
 function makeIcon(p) {
   const cat = CATS[p.cat] || CATS.food;
   const r = ratings[p.id];
-  const faded = r.visited === 'skipped';
   const editing = state.editingId === p.id;
   const it = itin.byId[p.id];
   const badge = (it && routeVisible())
@@ -286,8 +290,8 @@ function makeIcon(p) {
   return L.divIcon({
     className: editing ? 'pin-editing' : '',
     html: `<div style="position:relative;width:28px;height:28px;">${badge}<div style="width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);
-      background:${faded ? '#ccc' : cat.color};border:2.5px solid white;
-      box-shadow:0 2px 8px rgba(0,0,0,${faded ? 0.1 : 0.28})${editing ? ',0 0 0 4px rgba(232,82,10,.45)' : ''};
+      background:${cat.color};border:2.5px solid white;
+      box-shadow:0 2px 8px rgba(0,0,0,.28)${editing ? ',0 0 0 4px rgba(232,82,10,.45)' : ''};
       display:flex;align-items:center;justify-content:center;cursor:${editing ? 'grab' : 'pointer'};">
       <span style="transform:rotate(45deg);font-size:12px;line-height:1;">${cat.icon}</span></div></div>`,
     iconSize: [28, 28], iconAnchor: [14, 28], popupAnchor: [0, -30],
@@ -301,31 +305,123 @@ function fmtDate(d) {
   return new Date(y, m - 1, dd).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// Header date: "Sat, Mar 14" (plus the year when several trips are listed together).
+function fmtDay(d, withYear) {
+  const [y, m, dd] = d.split('-').map(Number);
+  return new Date(y, m - 1, dd).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) });
+}
+const dayNumber = (d) => Math.round((Date.UTC(...d.split('-').map((n, i) => i === 1 ? n - 1 : +n))) / 864e5);
+
+// ══════════════════ DATE SECTIONS ══════════════════
+// Places with a visit date are listed (and routed) by date, in sections; within a day, the owner's
+// drag order wins. Places without a date come last, under "No date yet". The sort is stable, so
+// with no dates at all nothing moves.
+function sortPlacesByDate() {
+  const key = p => ratings[p.id]?.date || '9999-99-99';
+  const sorted = places.map((p, i) => ({ p, i }))
+    .sort((a, b) => (key(a.p) < key(b.p) ? -1 : key(a.p) > key(b.p) ? 1 : a.i - b.i))
+    .map(x => x.p);
+  if (sorted.some((p, i) => p !== places[i])) places = sorted;
+}
+
+// The list as HTML, with a collapsible header before each day once any shown place has a date.
+function placeListHtml(show, canEdit) {
+  if (!show.some(p => ratings[p.id].date)) return show.map(p => cardHtml(p, canEdit, show)).join('');
+  const oneTrip = singleTrip();
+  const counts = {};
+  show.forEach(p => { const d = ratings[p.id].date || ''; counts[d] = (counts[d] || 0) + 1; });
+  let html = '', last = null;
+  show.forEach(p => {
+    const d = ratings[p.id].date || '';
+    const shut = state.collapsed.has(d);
+    if (d !== last) {
+      last = d;
+      const n = counts[d];
+      const color = d ? dayColor(p.trip, d) : '#bbb';
+      const day = d && oneTrip ? dayLabel(p.trip, d) : '';
+      const label = d
+        ? `${day ? `<span class="dh-day" style="color:${color}">${day}</span>` : ''}<span class="dh-date">${escapeHtml(fmtDay(d, !oneTrip))}</span>`
+        : '<span class="dh-date dh-none">No date yet</span>';
+      html += `<div class="date-head${shut ? ' shut' : ''}" data-date="${escapeHtml(d)}" role="button" tabindex="0" aria-expanded="${!shut}"
+          onclick="toggleDay('${escapeHtml(d)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleDay('${escapeHtml(d)}')}">
+        <span class="dh-chev" aria-hidden="true">▾</span><span class="dh-dot" style="background:${color}"></span>${label}<span class="dh-n">${n} place${n === 1 ? '' : 's'}</span></div>`;
+    }
+    if (!shut) html += cardHtml(p, canEdit, show);
+  });
+  return html;
+}
+function singleTrip() {
+  const tripKeys = Object.keys(TRIPS);
+  return state.trip !== 'all' ? state.trip : (tripKeys.length === 1 ? tripKeys[0] : null);
+}
+function toggleDay(d) {
+  if (state.collapsed.has(d)) state.collapsed.delete(d); else state.collapsed.add(d);
+  render();
+}
+
+// Day chips under the category chips: show one day (list, pins and route) at a time.
+function renderDayFilters() {
+  const el = document.getElementById('dayFilters');
+  const scope = places.filter(p => state.trip === 'all' || p.trip === state.trip);
+  const dated = scope.filter(p => ratings[p.id].date);
+  if (!dated.length) { el.hidden = true; el.innerHTML = ''; if (state.day !== 'all') state.day = 'all'; return; }
+  const oneTrip = singleTrip();
+  const firstOf = {};   // date -> first place on it (for its trip's day color/label)
+  dated.forEach(p => { firstOf[ratings[p.id].date] ||= p; });
+  const dates = Object.keys(firstOf).sort();
+  const undated = scope.length - dated.length;
+  if (state.day !== 'all' && !(firstOf[state.day] || (state.day === 'none' && undated))) state.day = 'all';
+  const chip = (key, inner, n) =>
+    `<button class="filter-chip day-chip ${state.day === key ? 'active' : ''}" data-day="${escapeHtml(key)}">${inner} <span class="chip-count">${n}</span></button>`;
+  const html = [chip('all', 'All days', scope.length)];
+  dates.forEach(d => {
+    const p = firstOf[d], n = dated.filter(x => ratings[x.id].date === d).length;
+    const name = oneTrip && dayLabel(p.trip, d) ? `${dayLabel(p.trip, d)} · ${fmtDay(d, false)}` : fmtDay(d, !oneTrip);
+    html.push(chip(d, `<span class="dh-dot" style="background:${dayColor(p.trip, d)}"></span>${escapeHtml(name)}`, n));
+  });
+  if (undated) html.push(chip('none', 'No date', undated));
+  el.innerHTML = html.join('');
+  el.hidden = false;
+}
+function fitDay() {
+  const pts = visible().map(p => [p.lat, p.lng]);
+  if (!pts.length) return;
+  if (pts.length === 1) map.setView(pts[0], 14, { animate: true });
+  else map.fitBounds(pts, { padding: [60, 60], maxZoom: 15, animate: true });
+}
+
+// The date of the section a card sits in: the nearest header above it (or the first one, if the
+// card was dragged above every header). undefined when the list has no sections.
+function sectionDateOf(card) {
+  let el = card.previousElementSibling;
+  while (el && !el.classList.contains('date-head')) el = el.previousElementSibling;
+  if (!el) { el = card.nextElementSibling; while (el && !el.classList.contains('date-head')) el = el.nextElementSibling; }
+  return el ? el.dataset.date : undefined;
+}
+
 function tooltipHtml(p) {
   const r = ratings[p.id];
-  const stars = (r.visited === 'went' && r.rating > 0)
+  const stars = (r.rating > 0)
     ? ` <span style="color:#fbbf24;">${'★'.repeat(r.rating)}</span>` : '';
   return `${escapeHtml(p.name)}${stars}`;
 }
 
 function popupHtml(p) {
   const r = ratings[p.id];
-  const stars = (r.visited === 'went' && r.rating > 0)
+  const stars = (r.rating > 0)
     ? `<div style="font-size:14px;letter-spacing:1px;margin-top:5px;color:#f59e0b;">${'★'.repeat(r.rating)}<span style="color:#e8e4de;">${'★'.repeat(5 - r.rating)}</span></div>`
     : '';
   const comment = (r.comment && r.comment.trim())
     ? `<div style="font-size:11.5px;color:#555;margin-top:6px;line-height:1.45;border-left:2px solid #e8520a;padding-left:8px;">${escapeHtml(r.comment)}</div>`
     : '';
-  const badge = r.visited === 'went' ? ' · <span style="color:#16a34a;">visited</span>'
-             : r.visited === 'skipped' ? ' · <span style="color:#94a3b8;">skipped</span>' : '';
   const it = itin.byId[p.id];
-  const whenBits = [it ? `<b style="color:${it.color}">Stop ${it.stop}</b> of ${it.of}` : '', r.date ? '📅 ' + escapeHtml(fmtDate(r.date)) : ''].filter(Boolean);
+  const whenBits = [it ? `<b style="color:${it.color}">${it.day ? it.day + ' · ' : ''}Stop ${it.stop}</b> of ${it.of}` : '', r.date ? '📅 ' + escapeHtml(fmtDate(r.date)) : ''].filter(Boolean);
   const when = whenBits.length ? `<div style="font-size:11px;color:#777;margin-top:3px;">${whenBits.join(' · ')}</div>` : '';
   const ph = (r.photos || []).length && state.mapId
     ? `<img class="popup-photo" src="${photoUrl(r.photos[0], true)}" alt="" onclick="openLightbox(event,${p.id},0)">` : '';
   return `<div style="font-family:-apple-system,sans-serif;min-width:150px;max-width:230px;">
     ${ph}<div style="font-weight:700;font-size:13px;margin-bottom:2px;">${escapeHtml(p.name)}</div>
-    <div style="font-size:11px;color:#999;">${escapeHtml(CATS[p.cat]?.label || '')} · ${escapeHtml(TRIPS[p.trip]?.label || '')}${badge}</div>
+    <div style="font-size:11px;color:#999;">${escapeHtml(CATS[p.cat]?.label || '')} · ${escapeHtml(TRIPS[p.trip]?.label || '')}</div>
     ${when}${stars}${comment}
     ${gmapsLink(p, 'popup-gmaps')}
   </div>`;
@@ -347,11 +443,12 @@ function visible() {
     (state.trip === 'all' || p.trip === state.trip) &&
     (state.cat === 'all' || p.cat === state.cat) &&
     (!state.top || isTopPick(p)) &&
+    (state.day === 'all' || dayKey(p) === state.day) &&
     (!q || p.name.toLowerCase().includes(q) || (p.note || '').toLowerCase().includes(q) || (ratings[p.id].comment || '').toLowerCase().includes(q))
   );
 }
-// "Top picks" = places you went and rated 4★ or more.
-function isTopPick(p) { const r = ratings[p.id]; return r?.visited === 'went' && r.rating >= 4; }
+// "Top picks" = places rated 4★ or more.
+function isTopPick(p) { return ratings[p.id]?.rating >= 4; }
 
 // Link that opens the place in Google Maps: by Place ID (added via search), by CID (imported from
 // Takeout), or by coordinates as a fallback. Values are checked before going into the URL.
@@ -374,24 +471,60 @@ function catCounts() {
 }
 
 // ══════════════════ ITINERARY + ROUTE ══════════════════
-// A trip's "stops" are its visited places in list order — the owner sets that order by
+// A trip's "stops" are its places in list order — the owner sets that order by
 // dragging cards in the sidebar. Stops are numbered per trip and drawn in the trip's color.
 // The route is straight lines between consecutive stops (road routing would cost money).
 const LONG_JUMP_M = 100000;   // > 100 km between stops reads as a flight/long drive → dashed
 let itin = { byId: {}, trips: {} };
 let routeLayer = null, routeCtlBtn = null;
 
+// Each day of a trip is its own leg: stops are numbered from 1 per day and drawn in that day's
+// color, and the route only joins stops on the same day. Undated places form one leg per trip
+// in the trip's color, so a trip with no dates at all still gets a single route.
 function computeItinerary() {
   const byId = {}, trips = {};
   Object.keys(TRIPS).forEach(tk => {
-    const stops = places.filter(p => p.trip === tk && ratings[p.id]?.visited === 'went');
-    if (!stops.length) return;
-    const color = safeColor(TRIPS[tk].color);
-    stops.forEach((p, i) => { byId[p.id] = { stop: i + 1, of: stops.length, color }; });
-    trips[tk] = stops;
+    const legs = [];
+    places.filter(p => p.trip === tk).forEach(p => {   // places are date-sorted, so days are contiguous
+      const d = ratings[p.id]?.date || '';
+      const leg = legs.find(l => l.date === d) || (legs.push({ date: d, stops: [] }), legs[legs.length - 1]);
+      leg.stops.push(p);
+    });
+    if (!legs.length) return;
+    legs.forEach(l => {
+      const color = l.date ? dayColor(tk, l.date) : safeColor(TRIPS[tk].color);
+      const day = l.date ? dayLabel(tk, l.date) : '';
+      l.color = color;
+      l.stops.forEach((p, i) => { byId[p.id] = { stop: i + 1, of: l.stops.length, color, day }; });
+    });
+    trips[tk] = legs;
   });
   return { byId, trips };
 }
+
+// ══════════════════ DAYS ══════════════════
+// Day 1 is the trip's start date, or its earliest dated place if that comes first. Colors go by
+// the order of the trip's dated days, so neighbouring days always differ.
+const DAY_COLORS = ['#E2554F', '#2E9E8F', '#3B5F9E', '#D99A1E', '#8B5CC4', '#D9568F', '#4A9A3A', '#2F86C9'];
+let days = {};   // tripKey -> { dates: [sorted unique], day1 }
+function computeDays() {
+  days = {};
+  Object.keys(TRIPS).forEach(tk => {
+    const dates = [...new Set(places.filter(p => p.trip === tk && ratings[p.id]?.date).map(p => ratings[p.id].date))].sort();
+    const start = TRIPS[tk]?.startDate;
+    const day1 = start && /^\d{4}-\d{2}-\d{2}$/.test(start) && (!dates[0] || start <= dates[0]) ? start : dates[0];
+    days[tk] = { dates, day1 };
+  });
+}
+function dayColor(tk, date) {
+  const i = days[tk]?.dates.indexOf(date);
+  return i >= 0 ? DAY_COLORS[i % DAY_COLORS.length] : safeColor(TRIPS[tk]?.color);
+}
+function dayLabel(tk, date) {
+  const d1 = days[tk]?.day1;
+  return d1 ? `Day ${dayNumber(date) - dayNumber(d1) + 1}` : '';
+}
+const dayKey = p => ratings[p.id]?.date || 'none';
 
 // The route only makes sense when every stop is on the map — hide it while filtering.
 function routeVisible() {
@@ -405,7 +538,9 @@ function drawRoute() {
   if (!routeLayer) routeLayer = L.layerGroup().addTo(map);
   routeLayer.clearLayers();
   const inScope = routeTripsInScope();
-  const hasRoute = inScope.some(tk => itin.trips[tk].length > 1);
+  const legs = inScope.flatMap(tk => itin.trips[tk])
+    .filter(l => state.day === 'all' || (l.date || 'none') === state.day);
+  const hasRoute = legs.some(l => l.stops.length > 1);
 
   if (routeCtlBtn) {
     routeCtlBtn.style.display = hasRoute ? '' : 'none';
@@ -416,14 +551,12 @@ function drawRoute() {
   }
   if (!hasRoute || !routeVisible()) return;
 
-  inScope.forEach(tk => {
-    const stops = itin.trips[tk];
+  legs.forEach(({ stops, color }) => {
     for (let i = 1; i < stops.length; i++) {
       const a = stops[i - 1], b = stops[i];
       const A = L.latLng(a.lat, a.lng), B = L.latLng(b.lat, b.lng);
       const dist = A.distanceTo(B);
       // Long jumps (flights, long drives) are dashed; everything else is a solid line.
-      const color = itin.byId[b.id].color;
       const dash = dist > LONG_JUMP_M ? '10 8' : null;
       L.polyline([A, B], {
         color, weight: 3, opacity: 0.8, dashArray: dash,
@@ -534,7 +667,7 @@ async function passFetch(url, opts = {}) {
 }
 
 // ══════════════════ PHOTOS ══════════════════
-// Up to 10 photos per visited place. Each photo is shrunk here before upload (≤1600px JPEG plus a
+// Up to 10 photos per place. Each photo is shrunk here before upload (≤1600px JPEG plus a
 // ≤400px thumbnail) — that keeps storage tiny and the re-encode strips EXIF, so GPS/camera data
 // never leaves the device. The server returns an id; the place's `photos` list is saved with the map.
 const MAX_PHOTOS = 10;
@@ -625,7 +758,7 @@ function photoStripHtml(p, canEdit) {
   const r = ratings[p.id];
   const ids = r.photos || [];
   const busy = (canEdit && uploading[p.id]) || 0;
-  const canAdd = canEdit && current && r.visited === 'went';
+  const canAdd = canEdit && current;
   if (!ids.length && !busy && !canAdd) return '';
   const thumbs = ids.map((id, i) => `
     <div class="ph">
@@ -718,6 +851,8 @@ function renderFilters() {
 }
 
 function render() {
+  sortPlacesByDate();
+  computeDays();
   itin = computeItinerary();
   const show = visible();
   const showIds = new Set(show.map(p => p.id));
@@ -739,11 +874,12 @@ function render() {
   if (state.viewer) {
     document.getElementById('stats').textContent = `${show.length} place${show.length === 1 ? "" : "s"} visited`;
   } else {
-    const ratedN = Object.values(ratings).filter(r => r.visited !== null).length;
+    const ratedN = show.filter(p => ratings[p.id].rating > 0).length;
     document.getElementById('stats').textContent = `${show.length} place${show.length === 1 ? '' : 's'} · ${ratedN} rated`;
   }
 
   renderFilters();
+  renderDayFilters();
 
   const list = document.getElementById('placeList');
   if (!places.length) {
@@ -753,10 +889,8 @@ function render() {
   } else if (!show.length) {
     list.innerHTML = '<div class="empty-state">No places match your search.</div>';
   } else {
-    const html = show.map(p => cardHtml(p, canEdit, show)).join('');
-    list.innerHTML = html;
+    list.innerHTML = placeListHtml(show, canEdit);
   }
-  renderTaste();
 }
 
 function cardHtml(p, canEdit, show) {
@@ -764,8 +898,7 @@ function cardHtml(p, canEdit, show) {
   const active = state.activeId === p.id;
   const editing = canEdit && state.editingId === p.id;
   const trip = TRIPS[p.trip] || {};
-  const went = r.visited === 'went';
-  const stars = went
+  const stars = (canEdit || r.rating > 0)
     ? `<div class="stars">${[1,2,3,4,5].map(n =>
         `<span class="star ${r.rating >= n ? 'on' : ''}"${canEdit ? ` onclick="setRating(event,${p.id},${n})"` : ''}>★</span>`).join('')}</div>`
     : '';
@@ -773,13 +906,11 @@ function cardHtml(p, canEdit, show) {
   let body;
   if (!canEdit) {
     body = (r.comment && r.comment.trim()) ? `<div class="comment-static">${escapeHtml(r.comment)}</div>` : '';
-  } else if (went) {
+  } else {
     body = `<div class="comment-wrap">
          <textarea class="comment-input" rows="2" placeholder="Add a memory from this place…"
            onclick="event.stopPropagation()" oninput="setComment(${p.id}, this.value)">${escapeHtml(r.comment)}</textarea>
        </div>`;
-  } else {
-    body = p.note ? `<div class="card-note">${escapeHtml(p.note)}</div>` : '';
   }
 
   const it = itin.byId[p.id];
@@ -807,13 +938,7 @@ function cardHtml(p, canEdit, show) {
 
   const actions = !canEdit
     ? (stars ? `<div class="card-actions">${stars}</div>` : '')
-    : `<div class="card-actions" onclick="event.stopPropagation()">
-        <div class="visited-toggle">
-          <button class="v-btn went ${went ? 'on' : ''}" onclick="setVisited(event,${p.id},'went')">✓ Went</button>
-          <button class="v-btn skip ${r.visited === 'skipped' ? 'on' : ''}" onclick="setVisited(event,${p.id},'skipped')">✗ Skipped</button>
-        </div>
-        ${stars}
-      </div>`;
+    : `<div class="card-actions" onclick="event.stopPropagation()">${stars}</div>`;
 
   const editBtn = canEdit
     ? `<button class="card-more ${editing ? 'on' : ''}" onclick="toggleEdit(event,${p.id})" title="Edit place" aria-label="Edit place">⋯</button>`
@@ -836,7 +961,7 @@ function cardHtml(p, canEdit, show) {
     <div class="place-card ${active ? 'highlighted' : ''} ${editing ? 'editing' : ''}" id="card-${p.id}" onclick="selectCard(${p.id})">
       <div class="card-top">
         ${handle}<span class="cat-icon">${CATS[p.cat]?.icon || '📍'}</span>
-        ${it ? `<span class="stop-badge" style="background:${it.color}" title="Stop ${it.stop} of ${it.of}">${it.stop}</span>` : ''}
+        ${it ? `<span class="stop-badge" style="background:${it.color}" title="${it.day ? it.day + ' · ' : ''}Stop ${it.stop} of ${it.of}">${it.stop}</span>` : ''}
         <span class="card-name">${escapeHtml(p.name)}</span>
         <div class="trip-dot" style="background:${safeColor(trip.color)}" title="${escapeHtml(trip.label || '')}"></div>
         ${editBtn}
@@ -855,14 +980,6 @@ function selectCard(id) {
   const p = places.find(x => x.id === id);
   if (p) { map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14), { animate: true }); markers[id].openPopup(); }
   render();
-}
-function setVisited(e, id, val) {
-  if (state.viewer) return;
-  e.stopPropagation();
-  ratings[id].visited = ratings[id].visited === val ? null : val;
-  if (ratings[id].visited !== 'went') ratings[id].rating = 0;   // comment is kept
-  render();
-  markDirty();
 }
 function setRating(e, id, val) {
   if (state.viewer) return;
@@ -896,7 +1013,10 @@ function openDate(e, id) {
 // Re-render on blur so a newly set date gets its ✕, and an untouched empty field collapses back.
 function closeDateIfEmpty(id) {
   if (cardDrag) return;
-  if (state.dateOpenId === id || ratings[id]?.date) { state.dateOpenId = null; setTimeout(render, 0); }
+  if (state.dateOpenId === id || ratings[id]?.date) {
+    state.dateOpenId = null;
+    setTimeout(() => { render(); document.getElementById('card-' + id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 0);
+  }
 }
 function toggleEdit(e, id) {
   e.stopPropagation();
@@ -953,8 +1073,17 @@ function moveCardKey(e, id) {
   e.preventDefault(); e.stopPropagation();
   const ids = shownCardIds(), i = ids.indexOf(id), j = i + dir;
   if (i < 0 || j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  if (applyOrder(ids)) {
+  const nextDate = ratings[ids[j]].date || '';
+  let moved;
+  if (document.querySelector('#placeList .date-head') && (ratings[id].date || '') !== nextDate) {
+    // Into the neighbouring day: take its date; the date sort puts the card at that day's edge.
+    ratings[id].date = nextDate;
+    render(); markDirty(); moved = true;
+  } else {
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    moved = applyOrder(ids);
+  }
+  if (moved) {
     const h = document.querySelector(`#card-${id} .drag-handle`);
     if (h) { h.focus(); h.scrollIntoView({ block: 'nearest' }); }
   }
@@ -1008,13 +1137,13 @@ function positionCardDrag() {
   // neighbour is what moves in the DOM, so the dragged card (and the pointer on it) stays put.
   for (let guard = 0; guard < 200; guard++) {
     const prev = d.card.previousElementSibling, next = d.card.nextElementSibling;
-    if (prev?.classList.contains('place-card') && center < naturalTop(prev, d) + prev.offsetHeight / 2) {
+    if ((prev?.classList.contains('place-card') || prev?.classList.contains('date-head')) && center < naturalTop(prev, d) + prev.offsetHeight / 2) {
       const old = prev.getBoundingClientRect().top;
       d.list.insertBefore(prev, d.card.nextElementSibling);
       slideFrom(prev, old);
       continue;
     }
-    if (next?.classList.contains('place-card') && center > naturalTop(next, d) + next.offsetHeight / 2) {
+    if ((next?.classList.contains('place-card') || next?.classList.contains('date-head')) && center > naturalTop(next, d) + next.offsetHeight / 2) {
       const old = next.getBoundingClientRect().top;
       d.list.insertBefore(next, d.card);
       slideFrom(next, old);
@@ -1062,36 +1191,21 @@ function endCardDrag(e) {
   setTimeout(() => {
     card.classList.remove('dragging');
     card.style.transition = '';
+    // Dropped under another day's header: the place takes that day's date.
+    const sec = sectionDateOf(card);
+    const redated = sec !== undefined && ratings[d.id] && sec !== (ratings[d.id].date || '');
+    if (redated) ratings[d.id].date = sec;
     const ids = shownCardIds();
-    if (!applyOrder(ids)) document.querySelectorAll('#placeList .place-card').forEach(c => { c.style.transition = ''; c.style.transform = ''; });
+    if (applyOrder(ids)) return;
+    if (redated) { render(); markDirty(); return; }
+    document.querySelectorAll('#placeList .place-card').forEach(c => { c.style.transition = ''; c.style.transform = ''; });
   }, 140);
-}
-
-function renderTaste() {
-  const el = document.getElementById('tasteContent');
-  const rated = places.filter(p => ratings[p.id].visited === 'went' && ratings[p.id].rating > 0);
-  if (!rated.length) {
-    el.innerHTML = '<div class="taste-empty">Rate places you visited to build your profile.</div>';
-    return;
-  }
-  const bycat = {};
-  rated.forEach(p => {
-    if (!bycat[p.cat]) bycat[p.cat] = { sum: 0, n: 0 };
-    bycat[p.cat].sum += ratings[p.id].rating; bycat[p.cat].n++;
-  });
-  const rows = Object.entries(bycat).map(([cat, d]) => ({ cat, avg: d.sum / d.n })).sort((a, b) => b.avg - a.avg);
-  el.innerHTML = rows.map(r => `
-    <div class="taste-row">
-      <span class="taste-lbl">${CATS[r.cat]?.icon} ${CATS[r.cat]?.label}</span>
-      <div class="taste-track"><div class="taste-fill" style="width:${(r.avg / 5) * 100}%"></div></div>
-      <span class="taste-val">${r.avg.toFixed(1)}★</span>
-    </div>`).join('');
 }
 
 // ══════════════════ LISTENERS (delegated) ══════════════════
 document.getElementById('tripTabs').addEventListener('click', e => {
   const b = e.target.closest('.trip-tab'); if (!b) return;
-  state.trip = b.dataset.trip; state.cat = 'all'; state.top = false; state.activeId = null;
+  state.trip = b.dataset.trip; state.cat = 'all'; state.top = false; state.day = 'all'; state.collapsed.clear(); state.activeId = null;
   renderTripTabs(); fitTrip(state.trip); render();
 });
 document.getElementById('filters').addEventListener('click', e => {
@@ -1099,6 +1213,13 @@ document.getElementById('filters').addEventListener('click', e => {
   if (b.dataset.top) state.top = !state.top;          // combines with a category
   else { state.cat = b.dataset.cat; if (b.dataset.cat === 'all') state.top = false; }
   state.activeId = null; render();
+});
+document.getElementById('dayFilters').addEventListener('click', e => {
+  const b = e.target.closest('.day-chip'); if (!b) return;
+  state.day = b.dataset.day; state.activeId = null;
+  if (state.day !== 'all') state.collapsed.delete(state.day === 'none' ? '' : state.day);
+  render();
+  if (state.day === 'all') fitTrip(state.trip); else fitDay();
 });
 document.getElementById('searchInput').addEventListener('input', e => {
   state.query = e.target.value; state.activeId = null; render();
@@ -1164,19 +1285,15 @@ function enterDemo({ push = true } = {}) {
   flushSave();
   current = null;
   TRIPS = JSON.parse(JSON.stringify(TRIPS_DEMO));
-  places = PLACES_DEMO.map(p => ({ ...p }));
+  places = DEMO_ORDER.map(id => ({ ...PLACES_DEMO.find(p => p.id === id) }));
   ratings = {};
   places.forEach(p => {
-    ratings[p.id] = DEMO_RATINGS[p.id]
-      ? { ...DEMO_RATINGS[p.id] }
-      : { visited: null, rating: 0, comment: p.note || '' };
+    const date = Object.keys(DEMO_DATES).find(d => DEMO_DATES[d].includes(p.id)) || '';
+    ratings[p.id] = { rating: 0, comment: p.note || '', ...DEMO_RATINGS[p.id], date, photos: [] };
   });
-  // Visited places first, in the invented visit order, so the demo's route reads well.
-  const rank = id => { const i = DEMO_ORDER.indexOf(id); return i < 0 ? Infinity : i; };
-  places.sort((a, b) => rank(a.id) - rank(b.id));
   isDemo = true;
   state.mapId = null;
-  state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.top = false; state.day = 'all'; state.collapsed.clear(); state.query = ''; state.activeId = null; state.editingId = null;
   state.loadedKey = 'demo';
   document.getElementById('searchInput').value = '';
   showApp();
@@ -1220,8 +1337,8 @@ async function openMap(id, { asViewer = false, history: hist = 'replace' } = {})
   if (data.canEdit) {
     loadOwnerData(id, token, data);
   } else {
-    if (!(data.places || []).some(p => p.visited === 'went')) {
-      showStatus('This map has no visited places yet.', 'The person who made it hasn’t marked anything as visited.', true);
+    if (!(data.places || []).length) {
+      showStatus('This map has no places yet.', 'The person who made it hasn’t added anything yet.', true);
       return;
     }
     if (asViewer) track('viewer_preview_opened', id);
@@ -1245,11 +1362,12 @@ function splitPlaces(rawPlaces) {
   const ordered = rawPlaces.some(p => p && 'time' in p)
     ? rawPlaces.map((p, i) => ({ p, i })).sort((a, b) => whenKey(a.p).localeCompare(whenKey(b.p)) || a.i - b.i).map(x => x.p)
     : rawPlaces;
+  // `visited` is from before every place counted as visited (Dec 2026): dropped on load.
   ordered.forEach(({ visited, rating, comment, date, time, photos, ...p }) => {
     p.id = Number(p.id);   // ids end up in inline handlers — never let a string through
     if (!Number.isFinite(p.id)) return;
     ps.push(p);
-    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '',
+    rs[p.id] = { rating: rating || 0, comment: comment || '',
       date: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
       photos: Array.isArray(photos) ? photos.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{16}$/.test(x)) : [] };
   });
@@ -1265,7 +1383,7 @@ function loadOwnerData(id, token, data) {
   upsertMyMap({ id, token, ...mapSummary(data), updatedAt: data.updatedAt });
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
-  state.viewer = false; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = false; state.cat = 'all'; state.top = false; state.day = 'all'; state.collapsed.clear(); state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   state.loadedKey = 'map:' + id;
   document.getElementById('searchInput').value = '';
@@ -1273,14 +1391,14 @@ function loadOwnerData(id, token, data) {
 }
 
 function loadViewerData(data, id) {
-  const { ps, rs } = splitPlaces((data.places || []).filter(p => p.visited === 'went'));
+  const { ps, rs } = splitPlaces(data.places || []);
   TRIPS = data.trips || {};
   places = ps; ratings = rs;
   current = null;
   state.mapId = id;
   const tripKeys = Object.keys(TRIPS);
   isDemo = false;
-  state.viewer = true; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = true; state.cat = 'all'; state.top = false; state.day = 'all'; state.collapsed.clear(); state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = tripKeys.length === 1 ? tripKeys[0] : 'all';
   state.loadedKey = 'map:' + id;
   document.getElementById('searchInput').value = '';
@@ -1416,9 +1534,9 @@ function addPlace(d) {
   const p = { id, trip, name: d.name, cat: CATS[d.cat] ? d.cat : 'activity', lat: d.lat, lng: d.lng,
               city: d.city || null, placeId: d.placeId, address: d.address || '', note: '' };
   places.push(p);
-  ratings[id] = { visited: 'went', rating: 0, comment: '' };
+  ratings[id] = { rating: 0, comment: '', date: '', photos: [] };
   createMarker(p);
-  state.cat = 'all'; state.top = false; state.query = ''; document.getElementById('searchInput').value = '';
+  state.cat = 'all'; state.top = false; state.day = 'all'; state.collapsed.clear(); state.query = ''; document.getElementById('searchInput').value = '';
   state.activeId = id; state.editingId = null;
   map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14), { animate: true });
   render();
@@ -1450,7 +1568,7 @@ function smoothPath(pts, startDir) {
   return d;
 }
 
-function drawRoute() {
+function drawHeroRoute() {
   const landing = document.getElementById('landing');
   const path = document.getElementById('lpTrail');
   if (!path || landing.classList.contains('hide') || getComputedStyle(path.ownerSVGElement).display === 'none') return;
@@ -1484,9 +1602,9 @@ function drawRoute() {
   });
   path.setAttribute('d', smoothPath(pts, HERO_ROUTE_DIR));
 }
-if (window.ResizeObserver) new ResizeObserver(drawRoute).observe(document.getElementById('landing'));
-if (document.fonts) document.fonts.ready.then(drawRoute);
-drawRoute();
+if (window.ResizeObserver) new ResizeObserver(drawHeroRoute).observe(document.getElementById('landing'));
+if (document.fonts) document.fonts.ready.then(drawHeroRoute);
+drawHeroRoute();
 
 // ══════════════════ LANDING: TABLE OF CONTENTS ══════════════════
 // The section bar appears once the hero (with its route-stop links) is out of view,
@@ -1632,7 +1750,7 @@ function renderMyTrips() {
     <div class="mt-card">
       <button class="mt-open" data-id="${escapeHtml(m.id)}">
         <span class="mt-title">${escapeHtml(m.title || 'Untitled trip')}</span>
-        <span class="mt-meta">${m.count != null ? `${m.count} place${m.count === 1 ? '' : 's'} · ${m.visited || 0} visited` : 'Not opened yet'}${m.updatedAt ? ' · edited ' + timeAgo(m.updatedAt) : ''}</span>
+        <span class="mt-meta">${m.count != null ? `${m.count} place${m.count === 1 ? '' : 's'}` : 'Not opened yet'}${m.updatedAt ? ' · edited ' + timeAgo(m.updatedAt) : ''}</span>
       </button>
       <button class="mt-forget" data-id="${escapeHtml(m.id)}" title="Remove from this browser" aria-label="Remove from this browser">✕</button>
     </div>`).join('') + `<button class="mt-new" onclick="openNewTrip()">＋ New trip</button>`;
@@ -1659,19 +1777,18 @@ function buildMapPayload(trips = TRIPS, ps = places, rs = ratings) {
 }
 
 function snapshotHtml() {
-  const went = places.filter(p => ratings[p.id].visited === 'went');
-  const trips = [...new Set(went.map(p => p.trip))].map(t => TRIPS[t]?.label).join(', ') || 'None yet';
+  const trips = [...new Set(places.map(p => p.trip))].map(t => TRIPS[t]?.label).join(', ') || 'None yet';
   const bycat = {};
-  went.filter(p => ratings[p.id].rating > 0).forEach(p => {
+  places.filter(p => ratings[p.id].rating > 0).forEach(p => {
     if (!bycat[p.cat]) bycat[p.cat] = { sum: 0, n: 0 };
     bycat[p.cat].sum += ratings[p.id].rating; bycat[p.cat].n++;
   });
   const best = Object.entries(bycat).sort((a, b) => (b[1].sum / b[1].n) - (a[1].sum / a[1].n))[0];
   const fav = best ? `${CATS[best[0]]?.icon} ${CATS[best[0]]?.label}` : '—';
-  const notes = went.filter(p => ratings[p.id].comment && ratings[p.id].comment.trim()).length;
+  const notes = places.filter(p => ratings[p.id].comment && ratings[p.id].comment.trim()).length;
   return `
     <b>What friends will see</b>
-    📍 ${went.length} visited place${went.length === 1 ? '' : 's'}<br/>
+    📍 ${places.length} place${places.length === 1 ? '' : 's'}<br/>
     🗺️ Trips: ${escapeHtml(trips)}<br/>
     ❤️ Top category: ${fav}<br/>
     📝 Notes kept: ${notes}`;
@@ -1696,8 +1813,7 @@ function openShare() {
     document.getElementById('modalLinkInput').value = viewUrl(current.id);
     document.getElementById('modalEditInput').value = editUrl(current.id, current.token);
     preview.href = viewUrl(current.id) + '&view=1';
-    const went = places.filter(p => ratings[p.id].visited === 'went').length;
-    if (!went) { statusEl.textContent = 'Mark at least one place as visited — friends only see visited places.'; statusEl.classList.add('err'); }
+    if (!places.length) { statusEl.textContent = 'Add at least one place — your map is empty so far.'; statusEl.classList.add('err'); }
     btn.textContent = 'Done';
     btn.onclick = () => closeShare();
   }
@@ -2000,7 +2116,7 @@ async function startImport() {
 
 // ══════════════════ REVIEW SCREEN ══════════════════
 let draft = null;     // { trips: [{key,label}], places: [...] }
-let draftGo = {};     // id -> boolean (went vs skipped) — only set for rows with coordinates
+let draftGo = {};     // id -> boolean (import it or not) — only set for rows with coordinates
 
 const hasCoords = p => p.lat != null && p.lng != null;
 
@@ -2026,7 +2142,7 @@ function renderReview() {
   const multi = draft.trips.length > 1;
   document.getElementById('reviewHeadline').textContent = multi ? `Review ${draft.trips.length} trips` : `Review "${draft.trips[0].label}"`;
   document.getElementById('reviewSub').textContent =
-    `We matched ${resolved.length} of ${draft.places.length} places. Uncheck anything you didn't actually visit — it'll still be on the map, just faded out.`;
+    `We matched ${resolved.length} of ${draft.places.length} places. Uncheck anything you didn't actually go to — it won't be added.`;
 
   const html = draft.trips.map(t => {
     const mine = draft.places.filter(p => p.trip === t.key);
@@ -2090,11 +2206,11 @@ function renderReviewSummary() {
   const resolved = draft.places.filter(hasCoords);
   const included = resolved.filter(p => draftGo[p.id]);
   const total = draft.places.length;
-  let text = `<b>${resolved.length}</b> place${resolved.length === 1 ? '' : 's'} will be on your map`;
-  text += included.length !== resolved.length ? ` · <b>${included.length}</b> marked visited` : ' · all marked visited';
+  let text = `<b>${included.length}</b> place${included.length === 1 ? '' : 's'} will be on your map`;
+  if (included.length !== resolved.length) text += ` · ${resolved.length - included.length} left out`;
   if (total > resolved.length) text += ` · ${total - resolved.length} unresolved`;
   document.getElementById('reviewSummary').innerHTML = text;
-  document.getElementById('reviewContinue').disabled = resolved.length === 0;
+  document.getElementById('reviewContinue').disabled = included.length === 0;
 }
 
 document.getElementById('reviewBody').addEventListener('change', e => {
@@ -2143,7 +2259,7 @@ async function retryRow(id) {
 // Creates the saved map on the server as soon as the review is confirmed — from here on every
 // edit autosaves to it, and the share link is stable. Trips with no matched places are dropped.
 async function confirmImport() {
-  const resolved = draft.places.filter(hasCoords);
+  const resolved = draft.places.filter(p => hasCoords(p) && draftGo[p.id]);
   if (!resolved.length) return;
   const keep = draft.trips.filter(t => resolved.some(p => p.trip === t.key));
   const newTrips = {};
@@ -2156,7 +2272,7 @@ async function confirmImport() {
   });
   const newRatings = {};
   resolved.forEach(p => {
-    newRatings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '', photos: [] };
+    newRatings[p.id] = { rating: 0, comment: p.note || '', photos: [] };
   });
   const payload = buildMapPayload(newTrips, newPlaces, newRatings);
 
@@ -2185,7 +2301,7 @@ async function confirmImport() {
   lsSet(lsCopyKey(out.id), { data: payload, localAt: Date.now(), synced: true });
 
   isDemo = false;
-  state.viewer = false; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
+  state.viewer = false; state.cat = 'all'; state.top = false; state.day = 'all'; state.collapsed.clear(); state.query = ''; state.activeId = null; state.editingId = null;
   state.trip = keep.length === 1 ? keep[0].key : 'all';
   state.loadedKey = 'map:' + out.id;
   document.getElementById('searchInput').value = '';
