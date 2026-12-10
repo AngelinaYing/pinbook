@@ -1356,6 +1356,32 @@ function addPlace(d) {
   if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card.classList.add('just-added'); }
 }
 
+// ══════════════════ LANDING: HOW-IT-WORKS CARTOON ══════════════════
+// Cycles three scenes (start a trip → pin & rate → share) in step with the list beside it.
+// Clicking a step jumps to it; it only runs while the section is on screen.
+(function howDemo() {
+  const toon = document.getElementById('toon');
+  const steps = [...document.querySelectorAll('#howSteps .how-step')];
+  if (!toon || !steps.length) return;
+  const DUR = [3200, 3600, 3400];
+  let scene = 0, timer = null, visible = false;
+  function show(n) {
+    scene = n;
+    toon.dataset.scene = '';              // restart CSS animations for this scene
+    void toon.offsetWidth;
+    toon.dataset.scene = String(n);
+    steps.forEach((el, i) => el.classList.toggle('active', i === n));
+    clearTimeout(timer);
+    if (visible && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      timer = setTimeout(() => show((scene + 1) % steps.length), DUR[n]);
+  }
+  steps.forEach((el, i) => el.addEventListener('click', () => show(i)));
+  new IntersectionObserver(([e]) => {
+    visible = e.isIntersecting;
+    if (visible) show(scene); else clearTimeout(timer);
+  }, { threshold: 0.3 }).observe(toon);
+})();
+
 // ══════════════════ NEW TRIP / EDIT TRIP ══════════════════
 let tripModalMode = 'create';
 
@@ -1368,6 +1394,7 @@ function openNewTrip() {
   document.getElementById('tmStart').value = '';
   document.getElementById('tmEnd').value = '';
   document.getElementById('tmSubmit').textContent = 'Create trip';
+  document.getElementById('tmImport').hidden = false;
   openTripModal();
 }
 
@@ -1383,6 +1410,7 @@ function openEditTrip() {
   document.getElementById('tmStart').value = t.startDate || '';
   document.getElementById('tmEnd').value = t.endDate || '';
   document.getElementById('tmSubmit').textContent = 'Save';
+  document.getElementById('tmImport').hidden = true;
   openTripModal();
 }
 
@@ -1578,6 +1606,20 @@ const fileInput = document.getElementById('file');
 ['dragleave', 'drop'].forEach(ev => dropEl.addEventListener(ev, e => { e.preventDefault(); dropEl.classList.remove('over'); }));
 dropEl.addEventListener('drop', e => { if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
 fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+// The Start-a-trip dialog has its own drop zone: hand the file to the landing import form,
+// which shows the list picker under the Google Maps instructions.
+const tmDrop = document.getElementById('tmDrop');
+const tmFile = document.getElementById('tmFile');
+function importFromTripModal(file) {
+  document.getElementById('tripModal').classList.remove('show');
+  goToUpload();
+  handleFile(file);
+}
+['dragover', 'dragenter'].forEach(ev => tmDrop.addEventListener(ev, e => { e.preventDefault(); tmDrop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => tmDrop.addEventListener(ev, e => { e.preventDefault(); tmDrop.classList.remove('over'); }));
+tmDrop.addEventListener('drop', e => { if (e.dataTransfer.files[0]) importFromTripModal(e.dataTransfer.files[0]); });
+tmFile.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFromTripModal(f); });
 
 function showDropResult(html) {
   const el = document.getElementById('dropResult');

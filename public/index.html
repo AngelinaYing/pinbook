@@ -114,27 +114,67 @@
 
   <section class="my-trips" id="myTrips" hidden>
     <div class="band-label">Your trips</div>
+    <h2 class="section-h">Pick up where you left off</h2>
     <div class="my-trips-grid" id="myTripsGrid"></div>
     <p class="my-trips-note">Saved in this browser. Open a trip's Share menu to get its private edit link for other devices.</p>
   </section>
 
-  <section class="how">
+  <section class="how" id="how">
     <div class="band-label">How it works</div>
-    <div class="how-steps">
-      <div class="how-card">
-        <div class="how-num">1</div>
-        <h3>Start a trip</h3>
-        <p>A name and the dates. That's it.</p>
-      </div>
-      <div class="how-card">
-        <div class="how-num">2</div>
-        <h3>Pin what you loved</h3>
-        <p>Search a place, then add a rating, photos and a note before you forget.</p>
-      </div>
-      <div class="how-card">
-        <div class="how-num">3</div>
-        <h3>Share one link</h3>
-        <p>Friends see your favorites on a map, in the order you went.</p>
+    <h2 class="section-h">From first pin to a page worth sharing</h2>
+    <div class="how-grid">
+      <ol class="how-steps" id="howSteps">
+        <li class="how-step active" data-step="0">
+          <div class="how-num">1</div>
+          <div><h3>Start a trip</h3><p>A name and the dates. That's it.</p></div>
+        </li>
+        <li class="how-step" data-step="1">
+          <div class="how-num">2</div>
+          <div><h3>Pin what you loved</h3><p>Search a place, then add a rating, photos and a note before you forget.</p></div>
+        </li>
+        <li class="how-step" data-step="2">
+          <div class="how-num">3</div>
+          <div><h3>Share it, or look back</h3><p>Friend asking for your itinerary? Send one link. Missing the trip? Relive it stop by stop.</p></div>
+        </li>
+      </ol>
+
+      <div class="toon" id="toon" data-scene="0" aria-hidden="true">
+        <div class="toon-bar"><i></i><i></i><i></i><span>pinbook</span></div>
+        <div class="toon-screen">
+          <svg class="toon-map" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice">
+            <path d="M-10 190 C 80 160, 140 210, 220 170 S 360 120, 420 150" class="toon-river"/>
+            <path d="M40 -10 L 90 270 M 180 -10 L 160 270 M 300 -10 L 330 270 M -10 70 L 410 95 M -10 230 L 410 215" class="toon-road"/>
+            <path d="M80 192 L 200 161 L 316 198" class="toon-route"/>
+          </svg>
+
+          <!-- scene 1: new trip card -->
+          <div class="toon-card toon-new">
+            <div class="tn-h">Start a trip</div>
+            <div class="tn-field"><span class="tn-type">Lisbon, spring</span><b class="tn-caret"></b></div>
+            <div class="tn-dates"><span>May 3</span>→<span>May 8</span></div>
+            <div class="tn-btn">Create trip</div>
+          </div>
+
+          <!-- scene 2: pins + review -->
+          <div class="toon-pin p1" style="left:20%;top:74%"><span>1</span></div>
+          <div class="toon-pin p2" style="left:50%;top:62%"><span>2</span></div>
+          <div class="toon-pin p3" style="left:79%;top:76%"><span>3</span></div>
+          <div class="toon-card toon-review">
+            <div class="tr-photo"></div>
+            <div class="tr-body">
+              <div class="tr-name">Pastelaria Aloma</div>
+              <div class="tr-stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
+              <div class="tr-note">get the custard tart, still warm</div>
+            </div>
+          </div>
+
+          <!-- scene 3: share -->
+          <div class="toon-card toon-share">
+            <div class="ts-link">pinbook-bd9.pages.dev/?m=…</div>
+            <div class="ts-copy">Copied ✓</div>
+          </div>
+          <div class="toon-bubble">any Lisbon recs?? 🙏</div>
+        </div>
       </div>
     </div>
   </section>
@@ -142,23 +182,26 @@
   <section id="get-started" class="export">
     <div class="export-grid">
       <div>
-        <div class="band-label">Shortcut</div>
-        <h2>Already saved spots in Google Maps?</h2>
+        <div class="band-label">Shortcut · Import from Google Maps</div>
+        <h2 class="section-h">Already saved spots in Google Maps?</h2>
         <p class="sub">Bring your saved lists in instead of pinning one by one. Google doesn't let apps read your saved places directly, so you export them yourself — it takes about two minutes.</p>
         <ul class="steps">
           <li class="step">
             <div class="step-n">1</div>
             <div class="step-b"><h4>Open Google Takeout</h4>
-              <p>Go to <code>takeout.google.com</code>, signed in to the Google account with your saved places.</p></div>
+              <p>Go to <a class="ext-link" href="https://takeout.google.com/" target="_blank" rel="noopener"><code>takeout.google.com</code> ↗</a>, signed in to the Google account with your saved places.</p></div>
           </li>
           <li class="step">
             <div class="step-n">2</div>
             <div class="step-b"><h4>Select only "Saved"</h4>
-              <p>Click <b>Deselect all</b>, then scroll down and check <b>Saved</b> — your Google Maps lists. Leave the format as CSV.</p>
+              <p>Click <b>Deselect all</b>, then scroll down and tick <b>Saved</b>. Leave its formats as they are.</p>
               <div class="gmock">
-                <div class="gmock-ico">🔖</div>
-                <div class="gmock-txt"><b>Saved</b><span>Collections of saved links (images, places, web pages, etc.) from Google Search and Maps.</span></div>
-                <div class="gmock-check">✓</div>
+                <div class="gmock-row">
+                  <svg class="gmock-ico" viewBox="0 0 24 24" width="26" height="26"><path d="M8 2h9a2 2 0 0 1 2 2v17l-6.5-4L6 21V8" fill="#4285f4" opacity=".55"/><path d="M6 4h9a2 2 0 0 1 2 2v16l-6.5-4L4 22V6a2 2 0 0 1 2-2z" fill="#1a73e8"/></svg>
+                  <div class="gmock-txt"><b>Saved</b><span>Collections of saved links (images, places, web pages, etc.) from Google Search and Maps. <a>More info</a></span></div>
+                  <div class="gmock-check"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                </div>
+                <div class="gmock-fmt"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M4 1.5h5l3.5 3.5v9.5H4z" fill="#1a73e8"/><path d="M9 1.5V5h3.5" fill="#8ab4f8"/></svg>Multiple formats</div>
               </div>
             </div>
           </li>
@@ -291,6 +334,14 @@
     <div class="modal-actions">
       <button type="button" class="modal-btn secondary" onclick="closeTripModal()">Cancel</button>
       <button type="submit" class="modal-btn primary" id="tmSubmit">Create trip</button>
+    </div>
+    <div class="tm-import" id="tmImport">
+      <div class="tm-or"><span>or</span></div>
+      <label class="tm-drop" id="tmDrop">
+        <input type="file" id="tmFile" accept=".zip,.csv" hidden>
+        <b>⬆ Import from Google Maps</b>
+        <span>Drop your Takeout .zip here, or click to choose it. <a href="#get-started" onclick="closeTripModal();goToUpload();return false;">How do I get it?</a></span>
+      </label>
     </div>
   </form>
 </div>
