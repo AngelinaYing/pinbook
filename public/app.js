@@ -1,4 +1,4 @@
-// ══════════════════ DEMO DATA (used by "See the demo" — untouched from the original prototype) ══════════════════
+// ══════════════════ DEMO DATA (used by "See where others went" — untouched from the original prototype) ══════════════════
 const TRIPS_DEMO = {
   colombia2025: { label: 'Colombia Trip', color: '#7c3aed', emoji: '🇨🇴', startDate: '2025-03-14', endDate: '2025-03-19' },
   yosemite2023: { label: 'Yosemite Trip', color: '#16a34a', emoji: '🏕️', startDate: '2023-07-08', endDate: '2023-07-09' },
@@ -1529,7 +1529,7 @@ function openShare() {
 
   if (isDemo || !current) {
     links.hidden = true; preview.hidden = true;
-    statusEl.textContent = 'This is the demo map. Start your own trip to get a link you can share.';
+    statusEl.textContent = "You're looking at someone else's shared trip. Start your own to get a link you can share.";
     btn.textContent = '✦ Map my own trip';
     btn.onclick = () => { closeShare(); goToUpload(); };
   } else {

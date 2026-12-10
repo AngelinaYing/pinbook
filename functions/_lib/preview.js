@@ -1,14 +1,14 @@
 // Link-preview (Open Graph / Twitter card) text for a shared map. Built from the viewer view only,
 // so a preview never reveals places the owner didn't mark as visited.
 
-const SITE_DESC = 'Pin the places you went, rate them, add photos and notes — then share one link with friends.';
+const SITE_DESC = 'Pin where you went, note what you loved, and share the whole trip with one link.';
 
 function clip(s, n) { return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; }
 
 export function defaultPreview(origin) {
   return {
-    title: 'Pinbook — your travel journal, one pin at a time',
-    ogTitle: 'Pinbook — your travel journal, one pin at a time',
+    title: 'Pinbook — blog your trips, pin by pin',
+    ogTitle: 'Pinbook — blog your trips, pin by pin',
     description: SITE_DESC,
     image: origin + '/og.png',
     url: origin + '/',
