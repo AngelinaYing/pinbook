@@ -1427,35 +1427,45 @@ function addPlace(d) {
   if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card.classList.add('just-added'); }
 }
 
-// ══════════════════ LANDING: HOW-IT-WORKS CARTOON ══════════════════
-// Cycles three scenes (start a trip → pin & rate → share) in step with the list beside it.
-// Clicking a step jumps to it; it only runs while the section is on screen.
-(function howDemo() {
-  const toon = document.getElementById('toon');
-  const steps = [...document.querySelectorAll('#howSteps .how-step')];
-  if (!toon || !steps.length) return;
-  // Long enough to read each scene after its animation settles (~2s).
-  const DUR = [4500, 7000, 6000];
-  let scene = 0, timer = null, visible = false, hovering = false;
-  function show(n) {
-    scene = n;
-    toon.dataset.scene = '';              // restart CSS animations for this scene
-    void toon.offsetWidth;
-    toon.dataset.scene = String(n);
-    steps.forEach((el, i) => el.classList.toggle('active', i === n));
-    clearTimeout(timer);
-    if (visible && !hovering && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-      timer = setTimeout(() => show((scene + 1) % steps.length), DUR[n]);
-  }
-  steps.forEach((el, i) => el.addEventListener('click', () => show(i)));
-  // Hovering the demo or the steps holds the current scene.
-  const grid = toon.closest('.how-grid');
-  grid.addEventListener('mouseenter', () => { hovering = true; clearTimeout(timer); });
-  grid.addEventListener('mouseleave', () => { hovering = false; clearTimeout(timer); if (visible && !matchMedia('(prefers-reduced-motion: reduce)').matches) timer = setTimeout(() => show((scene + 1) % steps.length), 2500); });
-  new IntersectionObserver(([e]) => {
-    visible = e.isIntersecting;
-    if (visible) show(scene); else clearTimeout(timer);
-  }, { threshold: 0.3 }).observe(toon);
+// ══════════════════ LANDING: ROUTE TAIL ══════════════════
+// The hero map scales with the window; the route down the page sits at a fixed gutter
+// (--route-x in style.css). Draw the dotted tail from the Start-a-trip island's shore to that line.
+function drawHeroTail() {
+  const hero = document.querySelector('.lp-hero');
+  const tail = document.getElementById('lpTail');
+  const map = hero && hero.querySelector('.lp-map');
+  if (!tail || getComputedStyle(tail.ownerSVGElement).display === 'none') return;
+  const m = map.getScreenCTM();
+  if (!m) return;
+  const box = hero.getBoundingClientRect();
+  const sx = 560 * m.a + m.e - box.left, sy = 606 * m.d + m.f - box.top; // bottom shore of the island
+  const ex = Math.max(26, box.width / 2 - 612), ey = box.height;           // same as --route-x
+  tail.setAttribute('d', `M${sx} ${sy} C${sx - 40} ${sy + 60} ${ex} ${ey - 110} ${ex} ${ey}`);
+}
+if (window.ResizeObserver) new ResizeObserver(drawHeroTail).observe(document.querySelector('.lp-hero'));
+drawHeroTail();
+
+// ══════════════════ LANDING: TABLE OF CONTENTS ══════════════════
+// The section bar appears once the hero (with its route-stop links) is out of view,
+// and marks whichever section is in the middle of the screen.
+(function landingToc() {
+  const toc = document.getElementById('lpToc');
+  const hero = document.querySelector('.lp-hero');
+  if (!toc || !hero || !window.IntersectionObserver) return;
+  new IntersectionObserver(([e]) => toc.classList.toggle('show', !e.isIntersecting && e.boundingClientRect.top < 0))
+    .observe(hero);
+  const links = [...toc.querySelectorAll('.lp-toc-links a')];
+  const strip = toc.querySelector('.lp-toc-links');
+  const mark = id => links.forEach(a => {
+    const on = a.getAttribute('href') === '#' + id;
+    a.toggleAttribute('aria-current', on);
+    // on a phone the links scroll sideways: keep the current one in view
+    if (on) strip.scrollTo({ left: a.offsetLeft - strip.offsetLeft - (strip.clientWidth - a.offsetWidth) / 2 });
+  });
+  const seen = new IntersectionObserver(entries => {
+    entries.forEach(e => { if (e.isIntersecting) mark(e.target.id); });
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  ['uses', 'how', 'get-started', 'myTrips', 'start'].forEach(id => { const el = document.getElementById(id); if (el) seen.observe(el); });
 })();
 
 // ══════════════════ NEW TRIP / EDIT TRIP ══════════════════
@@ -1571,9 +1581,13 @@ function timeAgo(iso) {
 function renderMyTrips() {
   const list = myMaps();
   document.getElementById('myTrips').hidden = !list.length;
-  const navLink = document.getElementById('navMyTrips');
-  navLink.hidden = !list.length;
-  navLink.textContent = `My trips (${list.length})`;
+  // The fourth pin on the hero map leads to this browser's trips, or to the shared sample trip
+  // while there are none yet.
+  const stop = document.getElementById('navMyTrips');
+  stop.setAttribute('href', list.length ? '#myTrips' : '#');
+  stop.onclick = list.length ? null : e => { e.preventDefault(); enterDemo(); };
+  document.getElementById('navMyTripsLabel').textContent = list.length ? `Your trips (${list.length})` : 'A shared trip';
+  document.getElementById('tocMyTrips').hidden = !list.length;
   document.getElementById('myTripsGrid').innerHTML = list.map(m => `
     <div class="mt-card">
       <button class="mt-open" data-id="${escapeHtml(m.id)}">
