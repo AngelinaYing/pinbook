@@ -17,12 +17,13 @@ A personal travel journal on a map: start a trip, pin the places you went (with 
 7. **⋯** on a card opens the edit panel: change category, drag the pin on the map to fix its location, delete the place. **✎ Edit trip** renames the trip / changes its dates.
 
 **Optional — import from Google Maps:**
-1. Export your **Saved** places from Google Maps via [Google Takeout](https://takeout.google.com) (CSV).
-2. Drop the CSV into Pinbook, name the trip. A server-side function extracts each place's Google CID from its Maps URL and geocodes it via the Places API (New).
-3. Review the results, grouped by city — uncheck anything you didn't actually visit (it stays on the map, just faded), fix or drop anything that didn't match confidently.
-4. Confirming the review saves the map on the server right away. Rating and notes autosave as you go (a local backup copy covers closed tabs and offline moments).
-5. **Share Map** shows two links: a **view-only link** for friends (visited places only, stays the same as you keep editing) and a **private edit link** (`/?m=<id>#k=<token>`) — the only way back into editing from another browser or device, since there are no accounts.
-6. The landing page lists **My trips** — every map this browser can edit.
+1. Export your **Saved** places from Google Maps via [Google Takeout](https://takeout.google.com).
+2. Drop the whole Takeout **.zip** into Pinbook (or one list's .csv). The browser opens it locally (a small built-in zip reader, no library) and lists every saved list; tick the ones you want — **each becomes a trip on the same map** — and rename them if you like (up to 500 places total).
+3. The browser looks places up in batches of 10 (4 at a time) through `/api/import`, with a progress bar. Each batch is one Function call because a Function may only make ~50 outgoing requests on the free plan. The first batch of a list sets a soft location bias (the area its places cover) for the rest; matches far (>1,500 km) from the rest of a regional list are flagged — e.g. "Byodo-In Temple" exists in Kyoto *and* Hawaii.
+4. Review the results per trip, grouped by city — uncheck anything you didn't actually visit (it stays on the map, just faded), retry anything unmatched or flagged with a better name.
+5. Confirming the review saves the map on the server right away. Rating and notes autosave as you go (a local backup copy covers closed tabs and offline moments).
+6. **Share Map** shows two links: a **view-only link** for friends (visited places only, stays the same as you keep editing) and a **private edit link** (`/?m=<id>#k=<token>`) — the only way back into editing from another browser or device, since there are no accounts.
+7. The landing page lists **My trips** — every map this browser can edit.
 
 ## Stack
 
@@ -40,7 +41,7 @@ public/
                       Saved-map/autosave logic is the "SAVED MAPS" block near the top.
   style.css           includes a full mobile breakpoint at the bottom (@media max-width: 760px)
 functions/
-  api/import.js        POST: CSV rows -> geocoded places (calls Google Places API, caches by CID in KV)
+  api/import.js        POST: one batch (≤25) of saved-list rows -> places (Google Text Search, cached by CID in KV)
   api/maps/index.js     POST: create a saved map, returns { id, editToken, url, editUrl }
   api/maps/[id].js       GET: owner view with a valid X-Edit-Token header, else visited-only viewer view
                          PUT: update the map (requires X-Edit-Token)
@@ -122,7 +123,8 @@ After any change: `npm run dev` and click through the actual flow in a browser b
 - **Rotate the Google API key:** generate a new one in Google Cloud Console, restrict it to Places API (New), then `npx wrangler pages secret put GOOGLE_MAPS_KEY --project-name=pinbook` with the new value, then redeploy so the change definitely takes.
 - **Check usage/cost:** Google Cloud Console → APIs & Services → Places API (New) → Metrics. Cloudflare Pages/Functions/KV usage: Cloudflare dashboard → the `pinbook` project. Both are comfortably inside free tiers at portfolio-project traffic levels.
 - **See what's stored:** `npx wrangler kv key list --namespace-id=<id>` (ids are in `wrangler.toml`) to list geocode cache entries or saved maps; `npx wrangler kv key get <key> --namespace-id=<id>` to inspect one.
-- **No rate limiting exists yet** on `/api/import` or `/api/maps` — see `ROADMAP.md` if this ever needs addressing.
+- `/api/import`, `/api/maps` (create), `/api/places/*` and `/api/photos` need a bot-check pass (below); there's no per-IP rate limiting — see `ROADMAP.md`.
+- Each newly found place is one KV write to the geocode cache (free plan: ~1,000 writes/day account-wide), so a 500-place first-time import uses half a day's budget. Re-imports hit the cache.
 - **KV write budget:** the free plan allows ~1,000 KV writes/day across the whole account. Autosave only writes after edits pause for 2.5s, so one editing session costs a handful of writes, not one per keystroke. If saves start failing with real traffic, that's the first thing to check (move maps to D1).
 
 ## Bot check (Cloudflare Turnstile)
@@ -178,4 +180,4 @@ One-time setup to read them:
 
 ## Status & what's next
 
-v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. v2 Phase 2 (Dec 2026): create trips + add places by search in the app, visit date/time per place, edit/move/delete places, landing page repositioned around starting a trip. v2 Phase 3 (Dec 2026): route arrows, numbered stops, per-day colors, Day N itinerary. v2 Phase 4 (Dec 2026): photos per place (R2). v2 Phase 6 (Dec 2026): link-preview cards, Open in Google Maps, Top picks. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.
+v1 shipped: upload → review → live map → real shareable link, deployed, mobile-responsive, public repo. v2 Phase 1 (Dec 2026): server-saved maps with edit tokens, autosave, My trips, stable share links, usage stats. v2 Phase 2 (Dec 2026): create trips + add places by search in the app, visit date/time per place, edit/move/delete places, landing page repositioned around starting a trip. v2 Phase 3 (Dec 2026): route arrows, numbered stops, per-day colors, Day N itinerary. v2 Phase 4 (Dec 2026): photos per place (R2). v2 Phase 5 (Dec 2026): Takeout .zip import, several lists → several trips. v2 Phase 6 (Dec 2026): link-preview cards, Open in Google Maps, Top picks. See [`ROADMAP.md`](ROADMAP.md) for known limitations and v2 ideas — start there when picking this back up.

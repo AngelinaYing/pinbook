@@ -39,10 +39,12 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Removing a photo or deleting its place deletes it from R2 on the next save.
 - Not done: captions, reordering, a cover photo per trip, HEIC in Chrome (Safari/iPhone convert automatically).
 
-### Phase 5 — Google Maps import (the add-on)
-- Accept the Takeout `.zip` directly; pick which saved lists become trips (this delivers multi-trip maps).
-- Geocode in batches from the browser with a progress bar. Today `/api/import` geocodes up to 300 rows sequentially in a single request — likely to hit the Workers free-plan subrequest cap (~50) on large uncached lists; untested, verify with `fixtures/takeout-2026-08-16.zip` → `Japan 2026.csv`.
-- Drop the required 2-letter region code (infer it).
+### ✅ Phase 5 — Google Maps import, the add-on (shipped Dec 2026)
+- Drop the whole Takeout `.zip` (read in the browser — no unzip, no library) or a single list's `.csv`; tick which saved lists become trips; one map, several trips (≤500 places).
+- Lookups run in batches of 10 (4 in parallel) from the browser with a progress bar + Cancel; a failed batch is retried once. Verified with `Japan 2026` (53 places): 6 s cold, ~1 s cached.
+- The region-code field is gone: the first batch of each list sets a soft location bias for the rest, and matches >1,500 km from the rest of a regional list are flagged on the review screen with a retry box.
+- Imported places keep their Google Place ID (exact "Open in Google Maps" links).
+- Not done: importing into an *existing* map, visit dates from Takeout (it has none), Google's "Labeled"/"Starred" GeoJSON files.
 
 ### ✅ Phase 6 — Sharing polish (shipped Dec 2026)
 - Link-preview cards: `functions/index.js` fills the Open Graph / Twitter tags per shared map (trip name, "N places over N days · Top picks: …", a photo from the best-rated place with one, else `public/og.png`). Built from the viewer view, so unvisited places never leak. Map pages are `noindex`.

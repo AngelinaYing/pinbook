@@ -241,7 +241,16 @@ function initMap() {
   }).addTo(map);
   addRouteControl();
   rebuildMarkers();
+  // The layout can still be settling right after a map opens (narrow windows, phones), and a fit
+  // computed at the wrong size lands somewhere odd. Re-fit on resizes during the first moments.
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      map.invalidateSize();
+      if (Date.now() < refitUntil) fitTrip(state.trip, false);
+    }).observe(document.getElementById('map'));
+  }
 }
+let refitUntil = 0;
 
 function rebuildMarkers() {
   Object.values(markers).forEach(m => map.removeLayer(m));
@@ -336,11 +345,13 @@ function popupHtml(p) {
   </div>`;
 }
 
-function fitTrip(trip) {
+// animate=false when a map first opens: a long animated jump (e.g. Japan + Colorado) can stall
+// in a background tab and leave the map at its starting view.
+function fitTrip(trip, animate = true) {
   const pts = places.filter(p => trip === 'all' || p.trip === trip).map(p => [p.lat, p.lng]);
   if (!pts.length) { map.setView([25, 0], 2); return; }
-  if (pts.length === 1) { map.setView(pts[0], 13, { animate: true }); }
-  else { map.fitBounds(pts, { padding: [60, 60], maxZoom: trip === 'all' ? 6 : 12, animate: true }); }
+  if (pts.length === 1) { map.setView(pts[0], 13, { animate }); }
+  else { map.fitBounds(pts, { padding: [60, 60], maxZoom: trip === 'all' ? 6 : 12, animate }); }
 }
 
 // ══════════════════ FILTER / SEARCH ══════════════════
@@ -775,10 +786,10 @@ function render() {
   drawRoute();
 
   if (state.viewer) {
-    document.getElementById('stats').textContent = `${show.length} places visited`;
+    document.getElementById('stats').textContent = `${show.length} place${show.length === 1 ? "" : "s"} visited`;
   } else {
     const ratedN = Object.values(ratings).filter(r => r.visited !== null).length;
-    document.getElementById('stats').textContent = `${show.length} places · ${ratedN} rated`;
+    document.getElementById('stats').textContent = `${show.length} place${show.length === 1 ? '' : 's'} · ${ratedN} rated`;
   }
 
   renderFilters();
@@ -1039,7 +1050,8 @@ function showApp() {
 
   if (!mapInited) { initMap(); mapInited = true; } else { rebuildMarkers(); }
   renderTripTabs();
-  setTimeout(() => { map.invalidateSize(); fitTrip(state.trip); render(); }, 60);
+  refitUntil = Date.now() + 1500;
+  setTimeout(() => { map.invalidateSize(); fitTrip(state.trip, false); render(); }, 60);
 }
 
 function showLandingUI(scrollToUpload) {
@@ -1462,7 +1474,7 @@ function renderMyTrips() {
     <div class="mt-card">
       <button class="mt-open" data-id="${escapeHtml(m.id)}">
         <span class="mt-title">${escapeHtml(m.title || 'Untitled trip')}</span>
-        <span class="mt-meta">${m.count != null ? `${m.count} places · ${m.visited || 0} visited` : 'Not opened yet'}${m.updatedAt ? ' · edited ' + timeAgo(m.updatedAt) : ''}</span>
+        <span class="mt-meta">${m.count != null ? `${m.count} place${m.count === 1 ? '' : 's'} · ${m.visited || 0} visited` : 'Not opened yet'}${m.updatedAt ? ' · edited ' + timeAgo(m.updatedAt) : ''}</span>
       </button>
       <button class="mt-forget" data-id="${escapeHtml(m.id)}" title="Remove from this browser" aria-label="Remove from this browser">✕</button>
     </div>`).join('') + `<button class="mt-new" onclick="openNewTrip()">＋ New trip</button>`;
@@ -1546,8 +1558,18 @@ function closeShare(e) {
     document.getElementById('modalOverlay').classList.remove('show');
 }
 
-// ══════════════════ UPLOAD ══════════════════
-let pickedFile = null; // { fileName, rows: [{name, note, url}] }
+// ══════════════════ IMPORT (Google Takeout) ══════════════════
+// Optional add-on. Accepts the whole Takeout .zip (read here in the browser — nothing is uploaded
+// but the place names/links being looked up) or a single list's .csv. Each saved list the user
+// ticks becomes a trip. Places are looked up in small batches through /api/import (one Google
+// request per uncached place; a Function can only make ~50 per call), with a progress bar.
+const IMPORT_MAX = 500;          // same cap as a saved map
+const IMPORT_BATCH = 10;
+const IMPORT_CONCURRENCY = 4;
+const GOOGLE_DEFAULT_LISTS = /^(favou?rite places|want to go|default list|starred places|travel plans|saved places)$/i;
+
+let importLists = [];   // [{ name, label, rows: [{name,note,url}], on }]
+let importCancel = false;
 
 const dropEl = document.getElementById('drop');
 const fileInput = document.getElementById('file');
@@ -1563,155 +1585,337 @@ function showDropResult(html) {
   el.classList.toggle('show', !!html);
 }
 
-function handleFile(file) {
-  if (!file.name.toLowerCase().endsWith('.csv')) {
-    showDropResult(`<span class="err">That's not a .csv — export the "Saved" data from Google Takeout and try again.</span>`);
-    return;
+// Minimal .zip reader: central directory + stored/deflated entries via DecompressionStream.
+// Only .csv entries are decompressed. Takeout "Saved" exports are small and never ZIP64.
+async function readZipCsvs(file) {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  const dv = new DataView(buf.buffer);
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
   }
-  Papa.parse(file, {
-    header: true, skipEmptyLines: true,
-    complete: (res) => {
-      const rows = res.data
-        .filter(r => (r.Title || '').trim())
-        .map(r => ({ name: (r.Title || '').trim(), note: (r.Note || '').trim(), url: (r.URL || '').trim() }));
-      if (!rows.length) {
-        showDropResult(`<span class="err">No places found in that file. Make sure it's the CSV from Google Takeout "Saved".</span>`);
-        return;
-      }
-      pickedFile = { fileName: file.name, rows };
-      document.getElementById('dropTitle').textContent = `✓ ${file.name}`;
-      document.getElementById('dropSub').textContent = `${rows.length} saved place${rows.length === 1 ? '' : 's'} found — click to choose a different file`;
-      dropEl.classList.add('has-file');
-      showDropResult('');
-      const labelInput = document.getElementById('tripLabel');
-      if (!labelInput.value) labelInput.value = file.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').trim();
-      document.getElementById('importForm').classList.add('show');
-    },
-    error: () => showDropResult(`<span class="err">Couldn't read that file. Make sure it's the CSV from Google Takeout "Saved".</span>`),
-  });
+  if (eocd < 0) throw new Error('not a zip');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('bad zip');
+    const method = dv.getUint16(p + 10, true);
+    const csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const off = dv.getUint32(p + 42, true);
+    const path = new TextDecoder().decode(buf.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + elen + clen;
+    if (!/\.csv$/i.test(path) || usize > 5_000_000) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true);
+    const data = buf.subarray(start, start + csize);
+    let bytes;
+    if (method === 0) bytes = data;
+    else if (method === 8) {
+      bytes = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    } else continue;
+    out.push({ path, text: new TextDecoder().decode(bytes) });
+  }
+  return out;
 }
 
-async function submitImport(e) {
-  e.preventDefault();
-  if (!pickedFile) return false;
-  const label = document.getElementById('tripLabel').value.trim();
-  const region = document.getElementById('tripRegion').value.trim().toUpperCase();
-  if (!label) return false;
-  const trip = slugify(label);
+// A saved-list CSV has Title / Note / URL columns. Anything else in the zip is ignored.
+function parseListCsv(text) {
+  const res = Papa.parse(text, { header: true, skipEmptyLines: true });
+  const fields = res.meta.fields || [];
+  if (!fields.includes('Title') || !fields.includes('URL')) return null;
+  return res.data
+    .filter(r => (r.Title || '').trim())
+    .map(r => ({ name: (r.Title || '').trim(), note: (r.Note || '').trim(), url: (r.URL || '').trim() }));
+}
 
-  const btn = document.getElementById('importSubmit');
-  btn.disabled = true;
-  btn.innerHTML = `<span class="spinner"></span>Finding ${pickedFile.rows.length} places… this can take a minute`;
+async function handleFile(file) {
+  const lower = file.name.toLowerCase();
   showDropResult('');
-
+  let lists = [];
   try {
-    const res = await passFetch('/api/import', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trip, label, region: region || undefined, rows: pickedFile.rows }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Import failed.');
-    startReview({ trip, label, region }, data.places);
+    if (lower.endsWith('.zip')) {
+      if (file.size > 300_000_000) throw new Error("That export is very large — in Google Takeout, select only \"Saved\" and export again.");
+      document.getElementById('dropTitle').textContent = 'Reading your export…';
+      const csvs = await readZipCsvs(file);
+      lists = csvs.map(c => ({ name: c.path.split('/').pop().replace(/\.csv$/i, ''), rows: parseListCsv(c.text) }))
+        .filter(l => l.rows && l.rows.length)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (!lists.length) throw new Error('No saved lists found in that .zip. Make sure the export includes "Saved".');
+    } else if (lower.endsWith('.csv')) {
+      const rows = parseListCsv(await file.text());
+      if (!rows || !rows.length) throw new Error("No places found in that file. Make sure it's a list from Google Takeout \"Saved\".");
+      lists = [{ name: file.name.replace(/\.csv$/i, ''), rows }];
+    } else {
+      throw new Error('Drop the .zip from Google Takeout (or one list\'s .csv).');
+    }
   } catch (err) {
-    showDropResult(`<span class="err">${escapeHtml(err.message)}</span>`);
-    btn.disabled = false;
-    btn.textContent = 'Find my places on the map';
+    resetDrop();
+    showDropResult(`<span class="err">${escapeHtml(err.message === 'not a zip' || err.message === 'bad zip' ? "Couldn't open that .zip — try downloading it from Google Takeout again." : err.message)}</span>`);
+    return;
   }
-  return false;
+  importLists = lists.map(l => ({
+    name: l.name,
+    label: l.name.replace(/[_]+/g, ' ').trim().slice(0, 80),
+    rows: l.rows,
+    on: lists.length === 1,
+    isDefault: GOOGLE_DEFAULT_LISTS.test(l.name.trim()),
+  }));
+  document.getElementById('dropTitle').textContent = `✓ ${file.name}`;
+  document.getElementById('dropSub').textContent = `${lists.length} list${lists.length === 1 ? '' : 's'} found — click to choose a different file`;
+  dropEl.classList.add('has-file');
+  renderImportLists();
+}
+
+function renderImportLists() {
+  const el = document.getElementById('importLists');
+  if (!importLists.length) { el.innerHTML = ''; el.classList.remove('show'); return; }
+  const chosen = importLists.filter(l => l.on);
+  const total = chosen.reduce((n, l) => n + l.rows.length, 0);
+  const over = total > IMPORT_MAX;
+  el.innerHTML = `
+    <div class="il-head">${importLists.length > 1 ? 'Pick the lists you want — each becomes a trip' : 'This list becomes a trip'}</div>
+    <div class="il-rows">
+      ${importLists.map((l, i) => `
+        <label class="il-row ${l.on ? 'on' : ''}">
+          <input type="checkbox" class="il-check" data-i="${i}" ${l.on ? 'checked' : ''}>
+          <span class="il-body">
+            <input type="text" class="il-name" data-i="${i}" value="${escapeHtml(l.label)}" maxlength="80" aria-label="Trip name" ${l.on ? '' : 'tabindex="-1"'}>
+            <span class="il-meta">${l.rows.length} place${l.rows.length === 1 ? '' : 's'}${l.isDefault ? ' · Google default list' : ''}</span>
+          </span>
+        </label>`).join('')}
+    </div>
+    ${over ? `<div class="il-warn">That's ${total} places — a map holds up to ${IMPORT_MAX}. Untick a list or two.</div>` : ''}
+    <button type="button" class="btn-primary" id="importSubmit" style="width:100%;" ${!chosen.length || over ? 'disabled' : ''}
+      onclick="startImport()">${chosen.length ? `Find ${total} place${total === 1 ? '' : 's'} on the map` : 'Pick at least one list'}</button>
+    <div class="il-progress" id="importProgress"></div>`;
+  el.classList.add('show');
+}
+
+document.getElementById('importLists').addEventListener('change', e => {
+  const i = Number(e.target.dataset.i);
+  if (e.target.classList.contains('il-check')) { importLists[i].on = e.target.checked; renderImportLists(); }
+});
+document.getElementById('importLists').addEventListener('input', e => {
+  if (e.target.classList.contains('il-name')) importLists[Number(e.target.dataset.i)].label = e.target.value;
+});
+document.getElementById('importLists').addEventListener('click', e => {
+  // Clicking into the name field shouldn't toggle the row's checkbox.
+  if (e.target.classList.contains('il-name')) e.preventDefault();
+});
+
+function resetDrop() {
+  dropEl.classList.remove('has-file');
+  document.getElementById('dropTitle').textContent = 'Drop your Google Takeout .zip here';
+  document.getElementById('dropSub').innerHTML = 'or <span class="linklike">browse your files</span> — a single list\'s .csv works too';
+  fileInput.value = '';
+}
+
+function cancelImportForm() {
+  importCancel = true;
+  importLists = [];
+  resetDrop();
+  renderImportLists();
+  showDropResult('');
+}
+
+// The area covered by a list's confidently-found places, padded — sent as a soft location bias so
+// "Central Park" in a New York list doesn't land somewhere else. Skipped for lists spread worldwide.
+function biasFor(found) {
+  const pts = found.filter(p => p && p.lat != null && !p.needsReview);
+  if (!pts.length) return undefined;
+  const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
+  const low = { lat: Math.max(-89.9, Math.min(...lats) - 0.3), lng: Math.max(-179.9, Math.min(...lngs) - 0.3) };
+  const high = { lat: Math.min(89.9, Math.max(...lats) + 0.3), lng: Math.min(179.9, Math.max(...lngs) + 0.3) };
+  if (high.lat - low.lat > 25 || high.lng - low.lng > 40) return undefined;
+  return { low, high };
+}
+
+// Same-name places exist in several countries (e.g. Byodo-In Temple: Kyoto and Hawaii). When most
+// of a list sits in one region, flag matches far outside it so the review screen asks about them.
+function distKm(a, b) { return L.latLng(a.lat, a.lng).distanceTo(L.latLng(b.lat, b.lng)) / 1000; }
+function flagFarAway(results) {
+  const pts = results.filter(p => p && p.lat != null);
+  if (pts.length < 4) return;
+  const med = arr => { const s = [...arr].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+  const center = { lat: med(pts.map(p => p.lat)), lng: med(pts.map(p => p.lng)) };
+  const near = pts.filter(p => distKm(p, center) <= 1500);
+  if (near.length < pts.length * 0.8) return;   // a list spread around the world — nothing is "far"
+  pts.forEach(p => { if (distKm(p, center) > 1500) { p.far = true; p.needsReview = true; } });
+}
+
+async function lookupBatch(rows, bias) {
+  const res = await passFetch('/api/import', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rows, bias }),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(out.error || 'Lookup failed.');
+  return out.places || [];
+}
+
+function setImportProgress(done, total, label) {
+  const el = document.getElementById('importProgress');
+  if (!el) return;
+  el.innerHTML = `<div class="il-bar"><span style="width:${Math.round(done / total * 100)}%"></span></div>
+    <div class="il-ptext">${escapeHtml(label)} · ${done} / ${total} <button type="button" class="il-cancel" onclick="importCancel = true">Cancel</button></div>`;
+}
+
+async function startImport() {
+  const chosen = importLists.filter(l => l.on);
+  const total = chosen.reduce((n, l) => n + l.rows.length, 0);
+  if (!chosen.length || total > IMPORT_MAX) return;
+  if (chosen.some(l => !l.label.trim())) { showDropResult('<span class="err">Give every picked list a trip name.</span>'); return; }
+  showDropResult('');
+  importCancel = false;
+  const btn = document.getElementById('importSubmit');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Finding your places…';
+  document.querySelectorAll('#importLists input').forEach(i => { i.disabled = true; });
+
+  const usedKeys = new Set();
+  const trips = [];
+  const found = [];
+  let done = 0, nextId = 1;
+  setImportProgress(0, total, 'Starting');
+  try {
+    for (const list of chosen) {
+      let key = slugify(list.label.trim());
+      for (let n = 2; usedKeys.has(key); n++) key = slugify(list.label.trim()).slice(0, 21) + n;
+      usedKeys.add(key);
+      trips.push({ key, label: list.label.trim().slice(0, 80) });
+      const results = new Array(list.rows.length);
+      const batches = [];
+      for (let i = 0; i < list.rows.length; i += IMPORT_BATCH) batches.push(i);
+      // First batch alone (it sets the bias), then the rest a few at a time.
+      const run = async (start, bias) => {
+        if (importCancel) throw new Error('cancelled');
+        const rows = list.rows.slice(start, start + IMPORT_BATCH);
+        let got;
+        for (let attempt = 0; ; attempt++) {   // one retry for a failed batch, then mark its rows unresolved
+          try { got = await lookupBatch(rows, bias); break; }
+          catch (e) {
+            if (e.message === 'Failed to fetch' && attempt) throw new Error('You seem to be offline.');
+            if (attempt) { got = rows.map(() => null); break; }
+          }
+        }
+        rows.forEach((r, j) => { results[start + j] = got[j] || { lat: null, lng: null, cat: 'area', needsReview: true }; });
+        done += rows.length;
+        setImportProgress(done, total, list.label.trim());
+      };
+      await run(batches[0]);
+      const bias = biasFor(results);
+      for (let b = 1; b < batches.length; b += IMPORT_CONCURRENCY) {
+        await Promise.all(batches.slice(b, b + IMPORT_CONCURRENCY).map(s => run(s, bias)));
+      }
+      flagFarAway(results);
+      list.rows.forEach((r, j) => {
+        const g = results[j] || {};
+        found.push({
+          id: nextId++, trip: key, name: r.name, note: r.note, url: r.url,
+          cid: g.cid || null, placeId: g.placeId || null,
+          lat: g.lat ?? null, lng: g.lng ?? null, city: g.city || null, cat: g.cat || 'area',
+          needsReview: !!g.needsReview, far: !!g.far,
+        });
+      });
+    }
+  } catch (err) {
+    document.querySelectorAll('#importLists input').forEach(i => { i.disabled = false; });
+    renderImportLists();
+    if (err.message !== 'cancelled') showDropResult(`<span class="err">${escapeHtml(err.message)}</span>`);
+    return;
+  }
+  startReview(trips, found);
 }
 
 // ══════════════════ REVIEW SCREEN ══════════════════
-let draft = null;     // { trip, label, region, places: [...resolved from /api/import] }
+let draft = null;     // { trips: [{key,label}], places: [...] }
 let draftGo = {};     // id -> boolean (went vs skipped) — only set for rows with coordinates
 
-function startReview(meta, resolvedPlaces) {
-  draft = { ...meta, places: resolvedPlaces };
+const hasCoords = p => p.lat != null && p.lng != null;
+
+function startReview(trips, placesFound) {
+  draft = { trips, places: placesFound };
   draftGo = {};
-  resolvedPlaces.forEach(p => { if (p.lat != null && p.lng != null) draftGo[p.id] = true; });
+  placesFound.forEach(p => { if (hasCoords(p)) draftGo[p.id] = true; });
   document.getElementById('landing').classList.add('hide');
   document.getElementById('review').classList.add('show');
+  window.scrollTo(0, 0);
   renderReview();
 }
 
 function cancelImport() {
-  draft = null; draftGo = {}; pickedFile = null;
+  draft = null; draftGo = {};
   document.getElementById('review').classList.remove('show');
   document.getElementById('landing').classList.remove('hide');
   cancelImportForm();
 }
 
-function cancelImportForm() {
-  dropEl.classList.remove('has-file');
-  document.getElementById('dropTitle').textContent = 'Drop your Google Takeout CSV here';
-  document.getElementById('dropSub').innerHTML = 'or <span class="linklike">browse your files</span>';
-  document.getElementById('importForm').classList.remove('show');
-  document.getElementById('tripLabel').value = '';
-  document.getElementById('tripRegion').value = '';
-  fileInput.value = '';
-  showDropResult('');
-  const submit = document.getElementById('importSubmit');
-  submit.disabled = false; submit.textContent = 'Find my places on the map';
-}
-
 function renderReview() {
-  const resolved = draft.places.filter(p => p.lat != null && p.lng != null);
-  const unresolved = draft.places.filter(p => p.lat == null || p.lng == null);
-
-  document.getElementById('reviewHeadline').textContent = `Review "${draft.label}"`;
+  const resolved = draft.places.filter(hasCoords);
+  const multi = draft.trips.length > 1;
+  document.getElementById('reviewHeadline').textContent = multi ? `Review ${draft.trips.length} trips` : `Review "${draft.trips[0].label}"`;
   document.getElementById('reviewSub').textContent =
     `We matched ${resolved.length} of ${draft.places.length} places. Uncheck anything you didn't actually visit — it'll still be on the map, just faded out.`;
 
-  let html = '';
-
-  if (unresolved.length) {
-    html += `<div class="review-section">
-      <div class="review-section-title"><span class="n">${unresolved.length}</span> needs a second look</div>
-      ${unresolved.map(p => `
-        <div class="flag-group">
-          <div class="review-row" style="border-bottom:none;">
-            <div class="review-row-body">
-              <div class="review-row-name">${escapeHtml(p.name)}<span class="review-badge">no confident match</span></div>
-              ${p.note ? `<div class="review-row-meta">${escapeHtml(p.note)}</div>` : ''}
-              <div class="review-fix">
-                <input type="text" class="fix-input" data-id="${p.id}" value="${escapeHtml(p.name)}">
-                <button class="retry-btn" data-id="${p.id}">Retry</button>
+  const html = draft.trips.map(t => {
+    const mine = draft.places.filter(p => p.trip === t.key);
+    const ok = mine.filter(hasCoords), bad = mine.filter(p => !hasCoords(p));
+    let h = multi ? `<div class="review-trip-head">${escapeHtml(t.label)} <span>${mine.length} place${mine.length === 1 ? '' : 's'}</span></div>` : '';
+    if (bad.length) {
+      h += `<div class="review-section">
+        <div class="review-section-title"><span class="n">${bad.length}</span> need${bad.length === 1 ? 's' : ''} a second look</div>
+        ${bad.map(p => `
+          <div class="flag-group">
+            <div class="review-row" style="border-bottom:none;">
+              <div class="review-row-body">
+                <div class="review-row-name">${escapeHtml(p.name)}<span class="review-badge">no confident match</span></div>
+                ${p.note ? `<div class="review-row-meta">${escapeHtml(p.note)}</div>` : ''}
+                <div class="review-fix">
+                  <input type="text" class="fix-input" data-id="${p.id}" value="${escapeHtml(p.name)}">
+                  <button class="retry-btn" data-id="${p.id}">Retry</button>
+                </div>
               </div>
             </div>
-          </div>
-        </div>`).join('')}
-    </div>`;
-  }
-
-  const byCity = {};
-  resolved.forEach(p => { const c = p.city || 'Other'; (byCity[c] ||= []).push(p); });
-  const cities = Object.keys(byCity).sort((a, b) => byCity[b].length - byCity[a].length);
-
-  if (cities.length) {
-    html += `<div class="review-section">
-      <div class="review-section-title"><span class="n">${resolved.length}</span> matched</div>
-      ${cities.map(city => `
-        <div class="review-city-group">
-          <div class="review-city-head">${escapeHtml(city)} <span class="count">${byCity[city].length}</span>
-            <button class="toggle-all" data-city="${escapeHtml(city)}">select all / none</button>
-          </div>
-          ${byCity[city].map(p => `
-            <div class="review-row" data-city="${escapeHtml(city)}">
-              <input type="checkbox" class="review-check" data-id="${p.id}" ${draftGo[p.id] ? 'checked' : ''}>
-              <div class="review-row-body">
-                <div class="review-row-name">${escapeHtml(p.name)}${p.needsReview ? '<span class="review-badge">low confidence</span>' : ''}</div>
-                <div class="review-row-meta">${CATS[p.cat]?.icon || ''} ${CATS[p.cat]?.label || ''}${p.note ? ' · ' + escapeHtml(p.note) : ''}</div>
-              </div>
-            </div>`).join('')}
-        </div>`).join('')}
-    </div>`;
-  }
+          </div>`).join('')}
+      </div>`;
+    }
+    const byCity = {};
+    ok.forEach(p => { (byCity[p.city || 'Other'] ||= []).push(p); });
+    const cities = Object.keys(byCity).sort((a, b) => byCity[b].length - byCity[a].length);
+    if (cities.length) {
+      h += `<div class="review-section">
+        <div class="review-section-title"><span class="n">${ok.length}</span> matched</div>
+        ${cities.map(city => {
+          const group = t.key + '|' + city;
+          return `<div class="review-city-group">
+            <div class="review-city-head">${escapeHtml(city)} <span class="count">${byCity[city].length}</span>
+              <button class="toggle-all" data-group="${escapeHtml(group)}">select all / none</button>
+            </div>
+            ${byCity[city].map(p => `
+              <div class="review-row" data-group="${escapeHtml(group)}">
+                <input type="checkbox" class="review-check" data-id="${p.id}" ${draftGo[p.id] ? 'checked' : ''}>
+                <div class="review-row-body">
+                  <div class="review-row-name">${escapeHtml(p.name)}${p.far ? '<span class="review-badge">far from the rest of this list</span>' : p.needsReview ? '<span class="review-badge">low confidence</span>' : ''}</div>
+                  <div class="review-row-meta">${CATS[p.cat]?.icon || ''} ${CATS[p.cat]?.label || ''}${p.note ? ' · ' + escapeHtml(p.note) : ''}</div>
+                  ${p.far ? `<div class="review-row-meta">Not the right one? Add a city and retry:</div>
+                  <div class="review-fix">
+                    <input type="text" class="fix-input" data-id="${p.id}" value="${escapeHtml(p.name)}">
+                    <button class="retry-btn" data-id="${p.id}">Retry</button>
+                  </div>` : ''}
+                </div>
+              </div>`).join('')}
+          </div>`;
+        }).join('')}
+      </div>`;
+    }
+    return h;
+  }).join('');
 
   document.getElementById('reviewBody').innerHTML = html;
   renderReviewSummary();
 }
 
 function renderReviewSummary() {
-  const resolved = draft.places.filter(p => p.lat != null && p.lng != null);
+  const resolved = draft.places.filter(hasCoords);
   const included = resolved.filter(p => draftGo[p.id]);
   const total = draft.places.length;
   let text = `<b>${resolved.length}</b> place${resolved.length === 1 ? '' : 's'} will be on your map`;
@@ -1730,9 +1934,9 @@ document.getElementById('reviewBody').addEventListener('change', e => {
 document.getElementById('reviewBody').addEventListener('click', e => {
   const toggleBtn = e.target.closest('.toggle-all');
   if (toggleBtn) {
-    const city = toggleBtn.dataset.city;
-    const boxes = [...document.querySelectorAll('.review-row[data-city]')]
-      .filter(r => r.dataset.city === city)
+    const group = toggleBtn.dataset.group;
+    const boxes = [...document.querySelectorAll('.review-row[data-group]')]
+      .filter(r => r.dataset.group === group)
       .map(r => r.querySelector('.review-check'));
     const allOn = boxes.every(b => b.checked);
     boxes.forEach(b => { b.checked = !allOn; draftGo[Number(b.dataset.id)] = !allOn; });
@@ -1752,15 +1956,11 @@ async function retryRow(id) {
   if (!newName) return;
   btn.disabled = true; btn.textContent = '…';
   try {
-    const res = await passFetch('/api/import', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trip: draft.trip, label: draft.label, region: draft.region, rows: [{ name: newName, note: p.note, url: '' }] }),
-    });
-    const data = await res.json();
-    if (!res.ok || !data.places?.length) throw new Error(data.error || 'No match.');
-    const resolved = data.places[0];
-    Object.assign(p, { name: newName, lat: resolved.lat, lng: resolved.lng, city: resolved.city, cat: resolved.cat, needsReview: resolved.needsReview });
-    if (p.lat != null && p.lng != null) draftGo[p.id] = true;
+    const bias = biasFor(draft.places.filter(x => x.trip === p.trip));
+    const [g] = await lookupBatch([{ name: newName, note: p.note, url: '' }], bias);
+    if (!g || g.lat == null) throw new Error('No match.');
+    Object.assign(p, { name: newName, lat: g.lat, lng: g.lng, city: g.city, cat: g.cat, placeId: g.placeId || null, needsReview: g.needsReview, far: false });
+    draftGo[p.id] = true;
     renderReview();
   } catch (err) {
     btn.disabled = false; btn.textContent = 'Retry';
@@ -1769,17 +1969,22 @@ async function retryRow(id) {
 }
 
 // Creates the saved map on the server as soon as the review is confirmed — from here on every
-// edit autosaves to it, and the share link is stable.
+// edit autosaves to it, and the share link is stable. Trips with no matched places are dropped.
 async function confirmImport() {
-  const resolved = draft.places.filter(p => p.lat != null && p.lng != null);
+  const resolved = draft.places.filter(hasCoords);
   if (!resolved.length) return;
-  const trip = draft.trip;
-
-  const newTrips = { [trip]: { label: draft.label, color: colorFor(trip), emoji: '📍' } };
-  const newPlaces = resolved.map(p => ({ id: p.id, trip, name: p.name, cat: p.cat, lat: p.lat, lng: p.lng, note: p.note, city: p.city }));
+  const keep = draft.trips.filter(t => resolved.some(p => p.trip === t.key));
+  const newTrips = {};
+  keep.forEach(t => { newTrips[t.key] = { label: t.label, color: colorFor(t.key), emoji: '📍' }; });
+  const newPlaces = resolved.map(p => {
+    const o = { id: p.id, trip: p.trip, name: p.name, cat: p.cat, lat: p.lat, lng: p.lng, note: p.note, city: p.city };
+    if (p.placeId) o.placeId = p.placeId;
+    if (p.cid) o.cid = p.cid;
+    return o;
+  });
   const newRatings = {};
   resolved.forEach(p => {
-    newRatings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '' };
+    newRatings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '', date: '', time: '', photos: [] };
   });
   const payload = buildMapPayload(newTrips, newPlaces, newRatings);
 
@@ -1803,16 +2008,17 @@ async function confirmImport() {
 
   TRIPS = newTrips; places = newPlaces; ratings = newRatings;
   current = { id: out.id, token: out.editToken, dirty: 0, saved: 0, inFlight: false };
+  state.mapId = out.id;
   upsertMyMap({ id: out.id, token: out.editToken, ...mapSummary(payload), updatedAt: out.updatedAt });
   lsSet(lsCopyKey(out.id), { data: payload, localAt: Date.now(), synced: true });
 
   isDemo = false;
   state.viewer = false; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
-  state.trip = trip;
+  state.trip = keep.length === 1 ? keep[0].key : 'all';
   state.loadedKey = 'map:' + out.id;
   document.getElementById('searchInput').value = '';
   document.getElementById('review').classList.remove('show');
-  draft = null; draftGo = {}; pickedFile = null;
+  draft = null; draftGo = {};
   cancelImportForm();
   showApp();
   setSaveStatus('saved');

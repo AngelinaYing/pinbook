@@ -169,42 +169,31 @@
           </li>
           <li class="step">
             <div class="step-n">4</div>
-            <div class="step-b"><h4>Download and unzip</h4>
-              <p>Open the emailed link, download the <code>.zip</code>, and unzip it. Inside a <b>Saved</b> folder you'll find one CSV per list, named after each list.</p></div>
+            <div class="step-b"><h4>Download the .zip</h4>
+              <p>Open the emailed link and download the <code>.zip</code>. No need to unzip it.</p></div>
           </li>
           <li class="step">
             <div class="step-n">5</div>
-            <div class="step-b"><h4>Upload the trip you want</h4>
-              <p>Drop the CSV for that trip into Pinbook, on the right. That's it.</p></div>
+            <div class="step-b"><h4>Pick your trips</h4>
+              <p>Drop the .zip into Pinbook, on the right, and tick the saved lists you want — each one becomes a trip on the same map.</p></div>
           </li>
         </ul>
       </div>
 
       <div>
         <div class="drop" id="drop" onclick="document.getElementById('file').click()">
-          <input type="file" id="file" accept=".csv" hidden>
+          <input type="file" id="file" accept=".zip,.csv" hidden>
           <div class="drop-icon">⬆</div>
-          <div class="drop-title" id="dropTitle">Drop your Google Takeout CSV here</div>
-          <div class="drop-sub" id="dropSub">or <span class="linklike">browse your files</span></div>
+          <div class="drop-title" id="dropTitle">Drop your Google Takeout .zip here</div>
+          <div class="drop-sub" id="dropSub">or <span class="linklike">browse your files</span> — a single list's .csv works too</div>
         </div>
         <div class="drop-result" id="dropResult"></div>
 
-        <form class="import-form" id="importForm" onsubmit="return submitImport(event)">
-          <div class="import-field">
-            <label for="tripLabel">Trip name</label>
-            <input type="text" id="tripLabel" placeholder="e.g. Japan Spring '26" required>
-          </div>
-          <div class="import-field">
-            <label for="tripRegion">Region (optional, improves accuracy)</label>
-            <input type="text" id="tripRegion" placeholder="e.g. CO, US, FR — country code" maxlength="2" style="text-transform:uppercase">
-            <div class="hint">Biases the search so "Central Park" doesn't resolve to the wrong country.</div>
-          </div>
-          <button type="submit" class="btn-primary" id="importSubmit" style="width:100%;">Find my places on the map</button>
-        </form>
+        <div class="import-lists" id="importLists"></div>
 
         <ul class="fineprint">
           <li>You can only export your own saved lists — sign in to the right Google account.</li>
-          <li>Pinbook reads the CSV file only. It never connects to your Google account.</li>
+          <li>Pinbook opens the file in your browser and only sends the place names and links it needs to look up. It never connects to your Google account.</li>
           <li>Your export lists each place's name and Google Maps link, but not its coordinates — so Pinbook looks each one up, and you confirm any that don't match.</li>
         </ul>
       </div>

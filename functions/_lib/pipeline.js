@@ -56,7 +56,9 @@ export function cityFrom(place) {
   return pick('locality') || pick('administrative_area_level_2') || pick('administrative_area_level_1') || null;
 }
 
-export async function geocode(query, { apiKey, region, lang = 'en' }) {
+// bias: optional { low: {lat,lng}, high: {lat,lng} } — a soft preference for results inside that
+// box (the browser sends the area covered by the list's already-found places).
+export async function geocode(query, { apiKey, region, lang = 'en', bias }) {
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -64,10 +66,16 @@ export async function geocode(query, { apiKey, region, lang = 'en' }) {
       'X-Goog-Api-Key': apiKey,
       'X-Goog-FieldMask': [
         'places.id', 'places.location', 'places.displayName',
-        'places.formattedAddress', 'places.types', 'places.addressComponents',
+        'places.types', 'places.addressComponents',
       ].join(','),
     },
-    body: JSON.stringify({ textQuery: query, regionCode: region || undefined, languageCode: lang }),
+    body: JSON.stringify({
+      textQuery: query, regionCode: region || undefined, languageCode: lang,
+      locationBias: bias ? { rectangle: {
+        low: { latitude: bias.low.lat, longitude: bias.low.lng },
+        high: { latitude: bias.high.lat, longitude: bias.high.lng },
+      } } : undefined,
+    }),
   });
   if (!res.ok) throw new Error(`Places API ${res.status}: ${await res.text()}`);
   const data = await res.json();
@@ -75,15 +83,14 @@ export async function geocode(query, { apiKey, region, lang = 'en' }) {
 }
 
 // One row ({ name, note, url }) -> a resolved place fragment (no id/trip yet — caller assigns those).
-export async function resolveRow(row, { apiKey, region, lang, tripLabel, cache }) {
+export async function resolveRow(row, { apiKey, region, lang, tripLabel, cache, bias }) {
   const { cid } = extractIds(row.url);
-  const query = region ? `${row.name}, ${tripLabel}` : row.name;
+  const query = region && tripLabel ? `${row.name}, ${tripLabel}` : row.name;
   const cacheKey = cid || norm(row.name);
 
   let cached = null;
   if (cache) {
-    const hit = await cache.get(cacheKey, 'json');
-    if (hit) cached = hit;
+    try { cached = await cache.get(cacheKey, 'json'); } catch { /* cache is best-effort */ }
   }
 
   if (cached) {
@@ -91,11 +98,12 @@ export async function resolveRow(row, { apiKey, region, lang, tripLabel, cache }
   }
 
   try {
-    const p = await geocode(query, { apiKey, region, lang });
+    const p = await geocode(query, { apiKey, region, lang, bias });
     if (!p) {
       return { lat: null, lng: null, city: null, cat: keywordCat(row.name), name: row.name, note: row.note, cid, needsReview: true };
     }
     const resolved = {
+      placeId: p.id || null,
       lat: p.location.latitude,
       lng: p.location.longitude,
       city: cityFrom(p),
@@ -103,7 +111,7 @@ export async function resolveRow(row, { apiKey, region, lang, tripLabel, cache }
     };
     const a = norm(p.displayName?.text), b = norm(row.name);
     const needsReview = !(a.includes(b) || b.includes(a));
-    if (cache && !needsReview) await cache.put(cacheKey, JSON.stringify(resolved));
+    if (cache && !needsReview) { try { await cache.put(cacheKey, JSON.stringify(resolved)); } catch { /* best-effort */ } }
     return { ...resolved, name: row.name, note: row.note, cid, needsReview };
   } catch (e) {
     return { lat: null, lng: null, city: null, cat: keywordCat(row.name), name: row.name, note: row.note, cid, needsReview: true, error: e.message };
