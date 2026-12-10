@@ -1363,8 +1363,9 @@ function addPlace(d) {
   const toon = document.getElementById('toon');
   const steps = [...document.querySelectorAll('#howSteps .how-step')];
   if (!toon || !steps.length) return;
-  const DUR = [3200, 3600, 3400];
-  let scene = 0, timer = null, visible = false;
+  // Long enough to read each scene after its animation settles (~2s).
+  const DUR = [4500, 7000, 6000];
+  let scene = 0, timer = null, visible = false, hovering = false;
   function show(n) {
     scene = n;
     toon.dataset.scene = '';              // restart CSS animations for this scene
@@ -1372,10 +1373,14 @@ function addPlace(d) {
     toon.dataset.scene = String(n);
     steps.forEach((el, i) => el.classList.toggle('active', i === n));
     clearTimeout(timer);
-    if (visible && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if (visible && !hovering && !matchMedia('(prefers-reduced-motion: reduce)').matches)
       timer = setTimeout(() => show((scene + 1) % steps.length), DUR[n]);
   }
   steps.forEach((el, i) => el.addEventListener('click', () => show(i)));
+  // Hovering the demo or the steps holds the current scene.
+  const grid = toon.closest('.how-grid');
+  grid.addEventListener('mouseenter', () => { hovering = true; clearTimeout(timer); });
+  grid.addEventListener('mouseleave', () => { hovering = false; clearTimeout(timer); if (visible && !matchMedia('(prefers-reduced-motion: reduce)').matches) timer = setTimeout(() => show((scene + 1) % steps.length), 2500); });
   new IntersectionObserver(([e]) => {
     visible = e.isIntersecting;
     if (visible) show(scene); else clearTimeout(timer);
