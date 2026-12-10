@@ -4,10 +4,10 @@ import { requirePass } from '../_lib/turnstile.js';
 
 // POST /api/import { rows: [{ name, note, url }], bias? } — look up one *batch* of saved places.
 // The browser splits a Takeout list into batches of up to MAX_ROWS and calls this repeatedly,
-// because each uncached row is one Google request and a Function invocation may only make ~50
-// outgoing requests on the free plan. Returns { places } in the same order as rows (no ids — the
-// browser assigns them). bias = { low:{lat,lng}, high:{lat,lng} } around the list's found places.
-const MAX_ROWS = 25;
+// because each uncached row is up to 3 Google requests (see resolveRow) and a Function invocation
+// may only make ~50 outgoing requests on the free plan. Returns { places } in the same order as rows
+// (no ids — the browser assigns them). bias = { low:{lat,lng}, high:{lat,lng} } around found places.
+const MAX_ROWS = 15;
 
 export async function onRequestPost({ request, env }) {
   const denied = await requirePass(request, env); if (denied) return denied;

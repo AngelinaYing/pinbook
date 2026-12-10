@@ -19,7 +19,7 @@ A personal travel journal on a map: start a trip, pin the places you went (with 
 **Optional — import from Google Maps:**
 1. Export your **Saved** places from Google Maps via [Google Takeout](https://takeout.google.com).
 2. Drop the whole Takeout **.zip** into Pinbook (or one list's .csv). The browser opens it locally (a small built-in zip reader, no library) and lists every saved list; tick the ones you want — **each becomes a trip on the same map** — and rename them if you like (up to 500 places total).
-3. The browser looks places up in batches of 10 (4 at a time) through `/api/import`, with a progress bar. Each batch is one Function call because a Function may only make ~50 outgoing requests on the free plan. The first batch of a list sets a soft location bias (the area its places cover) for the rest; matches far (>1,500 km) from the rest of a regional list are flagged — e.g. "Byodo-In Temple" exists in Kyoto *and* Hawaii.
+3. The browser looks places up in batches of 10 (4 at a time) through `/api/import`, with a progress bar. Each saved place's Takeout link contains its Google feature id, which *is* its place id (`ChIJ…` is that id base64-encoded), so the server asks Place Details (Essentials fields) for exactly that place — one cheap call, no search. Only rows without a usable link fall back to a free ID-only Text Search + the same details call; a search hit that isn't the linked place is flagged "low confidence". Each batch is one Function call because a Function may only make ~50 outgoing requests on the free plan. The first batch of a list sets a soft location bias for the rest; matches far (>1,500 km) from the rest of a regional list are flagged — e.g. a "Byodo-In Temple" saved in a Japan list that is really the Hawaii replica.
 4. Review the results per trip, grouped by city — uncheck anything you didn't actually visit (it stays on the map, just faded), retry anything unmatched or flagged with a better name.
 5. Confirming the review saves the map on the server right away. Rating and notes autosave as you go (a local backup copy covers closed tabs and offline moments).
 6. **Share Map** shows two links: a **view-only link** for friends (visited places only, stays the same as you keep editing) and a **private edit link** (`/?m=<id>#k=<token>`) — the only way back into editing from another browser or device, since there are no accounts.
@@ -32,7 +32,7 @@ A personal travel journal on a map: start a trip, pin the places you went (with 
 - **Storage:** Cloudflare KV — one namespace caches geocode results by CID (free re-imports), one stores saved maps. Each map stores only a SHA-256 *hash* of its edit token.
 - **Usage stats:** Workers Analytics Engine (`EVENTS` binding) — see "Usage stats" below.
 - **Basemap:** OpenStreetMap standard tiles, softened with a CSS filter (`.osm-tiles`). CARTO's free basemaps (used originally) started requiring an API key in late 2026.
-- **Geocoding:** Google Places API (New), Text Search.
+- **Geocoding:** Google Places API (New) — Place Details (Essentials) by place id, Text Search (IDs only) as fallback.
 
 ```
 public/
@@ -41,7 +41,7 @@ public/
                       Saved-map/autosave logic is the "SAVED MAPS" block near the top.
   style.css           includes a full mobile breakpoint at the bottom (@media max-width: 760px)
 functions/
-  api/import.js        POST: one batch (≤25) of saved-list rows -> places (Google Text Search, cached by CID in KV)
+  api/import.js        POST: one batch (≤15) of saved-list rows -> places (Place Details Essentials, cached by CID in KV)
   api/maps/index.js     POST: create a saved map, returns { id, editToken, url, editUrl }
   api/maps/[id].js       GET: owner view with a valid X-Edit-Token header, else visited-only viewer view
                          PUT: update the map (requires X-Edit-Token)
@@ -139,18 +139,29 @@ Config:
 
 ## Search costs (Google Places)
 
-In-app search uses Places API (New) **Autocomplete** + **Place Details (Essentials fields only)**, billed per session: all the suggestions typed during one search plus the one details call when you pick count as one session. The browser waits for 3+ characters and a 300ms pause, cancels stale requests and reuses results it already has. Google's free monthly usage (per SKU) comfortably covers portfolio-level traffic.
+Everything Pinbook asks Google for is in the cheapest tiers:
+
+| What | Google SKU | Free per month | After that |
+|---|---|---|---|
+| In-app search suggestions | Autocomplete — free when the search ends in a pick (session) | unlimited / 10,000 abandoned | ~$2.83 / 1,000 |
+| Adding a picked place, and **each imported place** | Place Details **Essentials** | 10,000 | $5 / 1,000 |
+| Import fallback for rows without a link | Text Search **Essentials (IDs Only)** | unlimited | free |
+
+Rules that keep it that way: never add Pro/Enterprise fields (`displayName`, `googleMapsUri`, rating, photos…) to a field mask in `functions/_lib/places.js` or `functions/_lib/pipeline.js`, keep session tokens on search, and keep the KV cache (re-imports cost nothing). The browser waits for 3+ characters and a 300ms pause, cancels stale requests and reuses results it already has.
 
 The real safety net is a **hard cap in Google Cloud**, so a bug or abuse can't run up a bill. One-time setup:
 
 1. Go to https://console.cloud.google.com and pick the project that owns the Pinbook API key (top bar project picker).
 2. Left menu → **APIs & Services** → **Enabled APIs & services** → click **Places API (New)**.
 3. Open the **Quotas & System Limits** tab.
-4. In the filter box, type `per day`. For the Autocomplete, Place Details and Text Search rows: tick the row → **Edit quota** (pencil, top right) → enter a new value → **Submit request**. Suggested caps: Autocomplete `1000`/day, Place Details `300`/day, Text Search `300`/day (Text Search is what the Google Maps import uses).
+4. In the filter box, type `per day`. For each row below: **⋮** at the end of the row → **Edit quota** → **New value** → **Done** → **Submit request**. Lowering a quota applies immediately.
+   - `GetPlaceRequest per day` → `330` (search adds *and* imports; 330 × 30 ≈ the 10,000 free → worst case $0/month)
+   - `AutocompletePlacesRequest per day` → `330` (worst case $0/month)
+   - `SearchTextRequest per day` → `300` (IDs-only, free — the cap just limits abuse)
    - If you only see **per minute** rows, cap those instead (e.g. `60`/min Autocomplete, `30`/min the others).
-5. Budget alert (email only — it does *not* stop spending, the quotas above do): left menu → **Billing** → **Budgets & alerts** → **Create budget** → Scope: this project → Amount: `$5` → keep the 50% / 90% / 100% thresholds → **Finish**.
+5. Budget alert (email only — it does *not* stop spending, the quotas above do): left menu → **Billing** → **Budgets & alerts** → **Create budget** → Scope: this project → Amount: `$10` → keep the 50% / 90% / 100% thresholds → **Finish**.
 
-When a cap is hit, search shows "Search is unavailable right now." until the next day — the rest of the app keeps working.
+When a cap is hit, search shows "Search is unavailable right now." and imports leave places unmatched until the next day — the rest of the app keeps working. With 330 Place Details a day, a first-time import of a 500-place Takeout takes two days.
 
 ## Usage stats
 

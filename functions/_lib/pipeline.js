@@ -56,21 +56,57 @@ export function cityFrom(place) {
   return pick('locality') || pick('administrative_area_level_2') || pick('administrative_area_level_1') || null;
 }
 
-// bias: optional { low: {lat,lng}, high: {lat,lng} } — a soft preference for results inside that
-// box (the browser sends the area covered by the list's already-found places).
-export async function geocode(query, { apiKey, region, lang = 'en', bias }) {
+// ---- Lookup (cost-minimized; see README "Search costs") ----
+// 1. A Takeout link holds the place's feature id ("!1s0x…:0x…"). A classic Google place id
+//    ("ChIJ…") is just that feature id, base64-encoded — so we build the place id ourselves and
+//    ask Place Details for Essentials fields only: one cheap call, and the exact saved place.
+// 2. No link (or Google no longer knows that id): Text Search asking for place ids only (free,
+//    unlimited SKU), then the same Essentials Place Details call.
+// Never add Pro fields (displayName, googleMapsUri, rating, …) to either field mask.
+
+const DETAILS_FIELDS = 'id,location,types,addressComponents';
+
+const b64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// "0xA:0xB" -> "ChIJ…" (protobuf: field 1 fixed64 A, field 2 fixed64 B, wrapped as field 1 bytes).
+export function placeIdFromFeature(featureId) {
+  const m = /^(0x[0-9a-f]{1,16}):(0x[0-9a-f]{1,16})$/i.exec(featureId || '');
+  if (!m) return null;
+  const buf = new Uint8Array(20), view = new DataView(buf.buffer);
+  buf[0] = 0x0a; buf[1] = 0x12; buf[2] = 0x09; view.setBigUint64(3, BigInt(m[1]), true);
+  buf[11] = 0x11; view.setBigUint64(12, BigInt(m[2]), true);
+  return b64url(buf);
+}
+
+// "ChIJ…" -> "0xA:0xB", or null for place ids in another format.
+export function featureFromPlaceId(id) {
+  try {
+    const bin = atob(id.replace(/-/g, '+').replace(/_/g, '/'));
+    if (bin.length < 20 || bin.charCodeAt(0) !== 0x0a || bin.charCodeAt(2) !== 0x09 || bin.charCodeAt(11) !== 0x11) return null;
+    const view = new DataView(Uint8Array.from(bin, c => c.charCodeAt(0)).buffer);
+    return `0x${view.getBigUint64(3, true).toString(16)}:0x${view.getBigUint64(12, true).toString(16)}`;
+  } catch { return null; }
+}
+
+// Essentials Place Details. Returns null when Google doesn't know the id (404/400).
+export async function essentialDetails(placeId, { apiKey, lang = 'en' }) {
+  const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}?languageCode=${lang}`, {
+    headers: { 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': DETAILS_FIELDS },
+  });
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`Place details ${res.status}: ${await res.text()}`);
+  const p = await res.json();
+  return p.location ? p : null;
+}
+
+// Text Search (IDs Only — free). bias: optional { low: {lat,lng}, high: {lat,lng} }, a soft
+// preference for results inside that box (the area covered by the list's already-found places).
+export async function searchId(query, { apiKey, lang = 'en', bias }) {
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': [
-        'places.id', 'places.location', 'places.displayName',
-        'places.types', 'places.addressComponents',
-      ].join(','),
-    },
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey, 'X-Goog-FieldMask': 'places.id' },
     body: JSON.stringify({
-      textQuery: query, regionCode: region || undefined, languageCode: lang,
+      textQuery: query, languageCode: lang,
       locationBias: bias ? { rectangle: {
         low: { latitude: bias.low.lat, longitude: bias.low.lng },
         high: { latitude: bias.high.lat, longitude: bias.high.lng },
@@ -79,28 +115,36 @@ export async function geocode(query, { apiKey, region, lang = 'en', bias }) {
   });
   if (!res.ok) throw new Error(`Places API ${res.status}: ${await res.text()}`);
   const data = await res.json();
-  return data.places?.[0] || null;
+  return data.places?.[0]?.id || null;
 }
 
 // One row ({ name, note, url }) -> a resolved place fragment (no id/trip yet — caller assigns those).
-export async function resolveRow(row, { apiKey, region, lang, tripLabel, cache, bias }) {
-  const { cid } = extractIds(row.url);
-  const query = region && tripLabel ? `${row.name}, ${tripLabel}` : row.name;
+// Up to 3 Google requests per uncached row (direct details, then search + details) — import.js
+// sizes its batches for that.
+export async function resolveRow(row, { apiKey, lang, cache, bias }) {
+  const { featureId, cid } = extractIds(row.url);
   const cacheKey = cid || norm(row.name);
+  const miss = extra => ({ lat: null, lng: null, city: null, cat: keywordCat(row.name), name: row.name, note: row.note, cid, needsReview: true, ...extra });
 
   let cached = null;
   if (cache) {
     try { cached = await cache.get(cacheKey, 'json'); } catch { /* cache is best-effort */ }
   }
-
-  if (cached) {
-    return { ...cached, name: row.name, note: row.note, cid, needsReview: false };
-  }
+  if (cached) return { ...cached, name: row.name, note: row.note, cid, needsReview: false };
 
   try {
-    const p = await geocode(query, { apiKey, region, lang, bias });
+    let p = null, needsReview = false;
+    const direct = placeIdFromFeature(featureId);
+    if (direct) p = await essentialDetails(direct, { apiKey, lang });
     if (!p) {
-      return { lat: null, lng: null, city: null, cat: keywordCat(row.name), name: row.name, note: row.note, cid, needsReview: true };
+      const id = await searchId(row.name, { apiKey, lang, bias });
+      if (!id) return miss();
+      p = await essentialDetails(id, { apiKey, lang });
+      if (!p) return miss();
+      // The saved link points at one exact place; a search hit that decodes to a different one
+      // is a guess (e.g. another branch of a chain) — show it on the review screen.
+      const f = featureFromPlaceId(p.id || id);
+      if (featureId && f && f !== featureId.toLowerCase()) needsReview = true;
     }
     const resolved = {
       placeId: p.id || null,
@@ -109,11 +153,9 @@ export async function resolveRow(row, { apiKey, region, lang, tripLabel, cache, 
       city: cityFrom(p),
       cat: typesToCat(p.types) || keywordCat(row.name),
     };
-    const a = norm(p.displayName?.text), b = norm(row.name);
-    const needsReview = !(a.includes(b) || b.includes(a));
     if (cache && !needsReview) { try { await cache.put(cacheKey, JSON.stringify(resolved)); } catch { /* best-effort */ } }
     return { ...resolved, name: row.name, note: row.note, cid, needsReview };
   } catch (e) {
-    return { lat: null, lng: null, city: null, cat: keywordCat(row.name), name: row.name, note: row.note, cid, needsReview: true, error: e.message };
+    return miss({ error: e.message });
   }
 }

@@ -42,6 +42,7 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 ### ✅ Phase 5 — Google Maps import, the add-on (shipped Dec 2026)
 - Drop the whole Takeout `.zip` (read in the browser — no unzip, no library) or a single list's `.csv`; tick which saved lists become trips; one map, several trips (≤500 places).
 - Lookups run in batches of 10 (4 in parallel) from the browser with a progress bar + Cancel; a failed batch is retried once. Verified with `Japan 2026` (53 places): 6 s cold, ~1 s cached.
+- Cost pass (Dec 2026): the place id is built from the Takeout link's feature id, so each imported place is one Place Details **Essentials** call ($5/1k after 10k free) instead of a Text Search **Pro** call ($32/1k after 5k free). Rows without a link use the free IDs-only Text Search. `Japan 2026`: 53 places = 53 Essentials calls, 0 searches.
 - The region-code field is gone: the first batch of each list sets a soft location bias for the rest, and matches >1,500 km from the rest of a regional list are flagged on the review screen with a retry box.
 - Imported places keep their Google Place ID (exact "Open in Google Maps" links).
 - Not done: importing into an *existing* map, visit dates from Takeout (it has none), Google's "Labeled"/"Starred" GeoJSON files.
