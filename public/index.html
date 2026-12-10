@@ -73,6 +73,8 @@
 
 <!-- ═══════════════════ LANDING ═══════════════════ -->
 <div id="landing">
+  <!-- the dotted route from the hero map down through every section (drawn by drawRoute() in app.js) -->
+  <svg class="lp-trail" aria-hidden="true"><path id="lpTrail"/></svg>
 
   <!-- ═══ HERO: an illustrated map; each pin on the route links to a section ═══ -->
   <section class="lp-hero">
@@ -108,25 +110,16 @@
     <!-- hot-air balloon -->
     <g transform="translate(740 330)"><path d="M0 0 C-26 0 -32 30 -14 52 L-6 62 H6 L14 52 C32 30 26 0 0 0 Z" fill="#E2554F"/><path d="M0 0 C-10 0 -12 30 -6 62 M0 0 C10 0 12 30 6 62" stroke="#FBF6EA" stroke-width="2" fill="none"/><rect x="-6" y="68" width="12" height="9" fill="#2E4E6E"/><path d="M-6 62 L-5 68 M6 62 L5 68" stroke="#2E4E6E" stroke-width="1.5"/></g>
     <!-- route -->
-    <path d="M724 556 C780 586 830 606 880 595 C852 562 852 522 900 498 C946 474 992 474 1000 435 C962 402 940 362 950 332 C958 306 950 290 960 275 C930 242 892 212 886 172 C882 142 870 130 880 115" fill="none" stroke="#E2554F" stroke-width="3" stroke-dasharray="7 8" stroke-linecap="round"/>
+    <!-- one smooth curve through the four pin tips; it leaves the last pin heading down-left, and drawRoute() in app.js carries it on from there down the page -->
+    <path d="M880 112 C886 139 886 168 898 192 C913 222 940 245 960 272 C979 298 1006 321 1014 352 C1021 378 1016 410 1000 432 C977 465 929 473 905 505 C887 529 895 566 880 592" fill="none" stroke="#E2554F" stroke-width="3" stroke-dasharray="7 8" stroke-linecap="round"/>
         </g>
     <!-- stops: pin (46x64, tip on the route) + name on its right; each is a link -->
     <a class="stop" href="#uses"><use href="#pb-pin" x="857" y="51" width="46" height="64"/><text x="908" y="81">Why Pinbook</text></a>
     <a class="stop" href="#how"><use href="#pb-pin" x="937" y="211" width="46" height="64"/><text x="988" y="241">How it works</text></a>
     <a class="stop" href="#get-started"><use href="#pb-pin" x="977" y="371" width="46" height="64"/><text x="1028" y="401" class="lbl-long">Google Maps import</text><text x="1028" y="401" class="lbl-short">Import</text></a>
-    <a class="stop" href="#" id="navMyTrips"><use href="#pb-pin" x="857" y="531" width="46" height="64"/><text x="908" y="561" id="navMyTripsLabel">A shared trip</text></a>
-    <!-- the whole island is the Start-a-trip button: shallows, beach, land, a palm -->
-    <a class="stop island" href="#start">
-      <path class="shoal" d="M502 556 C490 522 518 496 554 492 C572 474 610 474 632 486 C668 478 712 494 722 524 C736 550 722 584 692 594 C666 612 618 608 590 602 C556 610 514 598 502 556 Z" fill="none" stroke="#A9D5D2" stroke-width="30" stroke-linejoin="round"/>
-      <path class="beach" d="M502 556 C490 522 518 496 554 492 C572 474 610 474 632 486 C668 478 712 494 722 524 C736 550 722 584 692 594 C666 612 618 608 590 602 C556 610 514 598 502 556 Z" fill="#EFD9A6" stroke="#EFD9A6" stroke-width="14" stroke-linejoin="round"/>
-      <path class="land" d="M502 556 C490 522 518 496 554 492 C572 474 610 474 632 486 C668 478 712 494 722 524 C736 550 722 584 692 594 C666 612 618 608 590 602 C556 610 514 598 502 556 Z" fill="#4FA39B"/>
-      <g transform="translate(686 504)"><path d="M6 40 C6 26 9 14 16 4" fill="none" stroke="#6B4F35" stroke-width="4" stroke-linecap="round"/><path d="M16 4 C8 -4 -4 -2 -8 6 C0 2 8 2 16 4 Z M16 4 C24 -6 36 -4 40 4 C32 0 24 1 16 4 Z M16 4 C12 -8 18 -16 26 -16 C20 -10 18 -4 16 4 Z M16 4 C6 4 0 12 0 20 C6 12 10 8 16 4 Z M16 4 C26 6 32 14 32 22 C26 14 22 9 16 4 Z" fill="#2E6E68"/></g>
-      <use href="#pb-pin" x="589" y="468" width="46" height="64" class="pin-dark"/>
-      <text x="610" y="580" text-anchor="middle">Start a trip</text>
-    </a>
+    <a class="stop" href="#myTrips" id="navMyTrips"><use href="#pb-pin" x="857" y="531" width="46" height="64"/><text x="908" y="561" id="navMyTripsLabel">Your trips</text></a>
       </svg>
     </div>
-    <svg class="lp-tail" aria-hidden="true"><path id="lpTail"/></svg>
 
     <nav class="lp-nav">
       <a class="lp-logo" href="/" aria-label="Pinbook home"><svg width="26" height="36" aria-hidden="true"><use href="#pb-pin"/></svg>pinbook</a>
@@ -151,7 +144,7 @@
       <a href="#uses">Why Pinbook</a>
       <a href="#how">How it works</a>
       <a href="#get-started">Import from Google Maps</a>
-      <a href="#myTrips" id="tocMyTrips" hidden>Your trips</a>
+      <a href="#myTrips" id="tocMyTrips">Your trips</a>
     </div>
     <button class="lp-toc-cta" onclick="openNewTrip()">Start a trip</button>
   </nav>
@@ -255,14 +248,23 @@
       </div>
     </section>
 
-    <!-- ═══ YOUR TRIPS (only when this browser has some) ═══ -->
-    <section class="lp-sec lp-rule my-trips" id="myTrips" hidden>
+    <!-- ═══ YOUR TRIPS (this browser's trips, or an empty state) ═══ -->
+    <section class="lp-sec lp-rule my-trips" id="myTrips">
       <svg class="lp-stop" width="40" height="55" aria-hidden="true"><use href="#pb-pin"/></svg>
       <div class="lp-wrap">
         <p class="lp-label lime">Your trips</p>
-        <h2 class="lp-h2 sm">Pick up where you left off.</h2>
-        <div class="my-trips-grid" id="myTripsGrid"></div>
-        <p class="my-trips-note">Saved in this browser. Open a trip's Share menu to get its private edit link for other devices.</p>
+        <div id="myTripsFull">
+          <h2 class="lp-h2 sm">Pick up where you left off.</h2>
+          <div class="my-trips-grid" id="myTripsGrid"></div>
+          <p class="my-trips-note">Saved in this browser. Open a trip's Share menu to get its private edit link for other devices.</p>
+        </div>
+        <div id="myTripsEmpty" hidden>
+          <h2 class="lp-h2 sm">You don't have any trips yet.</h2>
+          <div class="lp-ctas">
+            <button class="lp-btn-lime" onclick="openNewTrip()">Start a trip →</button>
+            <button class="lp-btn-line" onclick="enterDemo()">See where others went</button>
+          </div>
+        </div>
       </div>
     </section>
   </div>

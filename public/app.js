@@ -1427,23 +1427,66 @@ function addPlace(d) {
   if (card) { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); card.classList.add('just-added'); }
 }
 
-// ══════════════════ LANDING: ROUTE TAIL ══════════════════
-// The hero map scales with the window; the route down the page sits at a fixed gutter
-// (--route-x in style.css). Draw the dotted tail from the Start-a-trip island's shore to that line.
-function drawHeroTail() {
-  const hero = document.querySelector('.lp-hero');
-  const tail = document.getElementById('lpTail');
-  const map = hero && hero.querySelector('.lp-map');
-  if (!tail || getComputedStyle(tail.ownerSVGElement).display === 'none') return;
-  const m = map.getScreenCTM();
-  if (!m) return;
-  const box = hero.getBoundingClientRect();
-  const sx = 560 * m.a + m.e - box.left, sy = 606 * m.d + m.f - box.top; // bottom shore of the island
-  const ex = Math.max(26, box.width / 2 - 612), ey = box.height;           // same as --route-x
-  tail.setAttribute('d', `M${sx} ${sy} C${sx - 40} ${sy + 60} ${ex} ${ey - 110} ${ex} ${ey}`);
+// ══════════════════ LANDING: ROUTE ══════════════════
+// The hero map's route ends at its last pin (880,592 in the drawing), heading down-left.
+// From there one smooth dotted line sweeps across the sea into the left margin and runs
+// down the page through each section's pin, meandering a little between them.
+const HERO_ROUTE_END = [880, 592], HERO_ROUTE_DIR = [-0.509, 0.861]; // keep in sync with the route path in index.html
+
+function smoothPath(pts, startDir) {
+  // a curve through every point: each point's tangent follows its neighbours,
+  // and handles are a third of the segment, so it never loops
+  const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+  const tan = pts.map((p, i) => {
+    if (i === 0 && startDir) return startDir;
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    return unit(b[0] - a[0], b[1] - a[1]);
+  });
+  let d = `M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1], h = Math.hypot(bx - ax, by - ay) / 3;
+    d += ` C${(ax + tan[i][0] * h).toFixed(1)} ${(ay + tan[i][1] * h).toFixed(1)} ${(bx - tan[i + 1][0] * h).toFixed(1)} ${(by - tan[i + 1][1] * h).toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`;
+  }
+  return d;
 }
-if (window.ResizeObserver) new ResizeObserver(drawHeroTail).observe(document.querySelector('.lp-hero'));
-drawHeroTail();
+
+function drawRoute() {
+  const landing = document.getElementById('landing');
+  const path = document.getElementById('lpTrail');
+  if (!path || landing.classList.contains('hide') || getComputedStyle(path.ownerSVGElement).display === 'none') return;
+  const m = landing.querySelector('.lp-map').getScreenCTM();
+  if (!m) return;
+  const L = landing.getBoundingClientRect();
+  const heroBottom = landing.querySelector('.lp-hero').getBoundingClientRect().bottom - L.top;
+  const routeX = Math.max(26, L.width / 2 - 612);              // same as --route-x
+  const edge = Math.max(64, L.width / 2 - 576);                // same as --edge (content starts here)
+  const swayL = Math.min(46, routeX - 12), swayR = Math.min(14, edge - routeX - 22);
+  // each section pin's tip (pin symbol: 32x44, tip at y = 42)
+  const tips = [...landing.querySelectorAll('.lp-stop')].map(el => {
+    const r = el.getBoundingClientRect();
+    return [r.left + r.width / 2 - L.left, r.top + r.height * 42 / 44 - L.top];
+  });
+  if (!tips.length) return;
+  const start = [HERO_ROUTE_END[0] * m.a + m.e - L.left, HERO_ROUTE_END[1] * m.d + m.f - L.top];
+  // sweep across the bottom of the hero, then meander down the margin between pins
+  const pts = [start, [(start[0] + routeX) / 2, heroBottom - 24]];
+  const sway = [1, .55, .85, .7];
+  let k = 0;
+  tips.forEach((t, i) => {
+    if (i > 0) {
+      const [px, py] = tips[i - 1], n = Math.max(1, Math.round((t[1] - py) / 650));
+      for (let j = 1; j <= n; j++) {
+        const left = k % 2 === 0, f = sway[k % sway.length]; k++;
+        pts.push([routeX + (left ? -swayL : swayR) * f, py + (t[1] - py) * j / (n + 1)]);
+      }
+    }
+    pts.push(t);
+  });
+  path.setAttribute('d', smoothPath(pts, HERO_ROUTE_DIR));
+}
+if (window.ResizeObserver) new ResizeObserver(drawRoute).observe(document.getElementById('landing'));
+if (document.fonts) document.fonts.ready.then(drawRoute);
+drawRoute();
 
 // ══════════════════ LANDING: TABLE OF CONTENTS ══════════════════
 // The section bar appears once the hero (with its route-stop links) is out of view,
@@ -1580,14 +1623,11 @@ function timeAgo(iso) {
 
 function renderMyTrips() {
   const list = myMaps();
-  document.getElementById('myTrips').hidden = !list.length;
-  // The fourth pin on the hero map leads to this browser's trips, or to the shared sample trip
-  // while there are none yet.
-  const stop = document.getElementById('navMyTrips');
-  stop.setAttribute('href', list.length ? '#myTrips' : '#');
-  stop.onclick = list.length ? null : e => { e.preventDefault(); enterDemo(); };
-  document.getElementById('navMyTripsLabel').textContent = list.length ? `Your trips (${list.length})` : 'A shared trip';
-  document.getElementById('tocMyTrips').hidden = !list.length;
+  // The fourth pin on the hero map always leads here; with no trips yet the section
+  // says so and points to starting one or to the shared sample trip.
+  document.getElementById('myTripsFull').hidden = !list.length;
+  document.getElementById('myTripsEmpty').hidden = !!list.length;
+  document.getElementById('navMyTripsLabel').textContent = list.length ? `Your trips (${list.length})` : 'Your trips';
   document.getElementById('myTripsGrid').innerHTML = list.map(m => `
     <div class="mt-card">
       <button class="mt-open" data-id="${escapeHtml(m.id)}">
