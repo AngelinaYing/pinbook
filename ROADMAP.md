@@ -18,19 +18,18 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 
 ### ✅ Phase 2 — Create trips in the app (shipped Dec 2026)
 - "Start a trip" → name + optional dates → empty saved map → "Add a place you went…" search (Places Autocomplete + Essentials-only Place Details through Functions, session tokens, debounce, client cache, same-origin check).
-- Visit date + optional time per place (limited to the trip's dates, defaults to the previous place's date); list groups by day and sorts by time, undated → "Unscheduled". Dates show to viewers too.
+- Visit date + time per place, with day grouping — scaled back 2026-12-10 (user: too much). Now: an **optional date** per place ("📅 Add date", just a label, no time) and drag-to-reorder (⠿ handle, or ↑/↓ on the focused handle); list order = visit order. Maps saved before that (places carry a `time` field) are sorted by date+time once on load.
 - Per-place edit panel: category, drag the pin to move it, delete. "Edit trip" for name/dates.
 - Landing page repositioned: "Start a trip" is the primary CTA; Google Maps import is an optional section.
 - Server-side validation hardened (ids, trip keys, colors, dates) since saved values render in viewers' pages.
 - Turnstile bot check added Dec 2026 (see README "Bot check").
 
 ### ✅ Phase 3 — Route & agenda (shipped Dec 2026)
-- Dated, not-skipped places become the trip's stops in visit order (date → time → order added); numbered per day on pins and cards.
-- Straight-line legs with direction arrows (road routing would cost money); each day has its own color; next-day hops are dotted gray; jumps > 100 km (flights, long drives) are dashed.
+- Visited places become the trip's stops in list order; numbered per trip on pins and cards.
+- Straight-line legs with direction arrows (road routing would cost money) in the trip's color; jumps > 100 km (flights, long drives) are dashed.
 - "Route on/off" map toggle; the route hides while a category/text filter is active (it would skip stops).
-- Sidebar day headers: "Day N · date · n places" (Day N counts from the trip start date), click to zoom to that day. Same for viewers.
-- Demo has invented visit dates so it shows a route (Bogotá → flight → Medellín; two days in Yosemite).
-- Ideas not done: animated "play the trip", per-day filter chips, a printable itinerary.
+- Demo has an invented visit order (`DEMO_ORDER`) so it shows a route (Bogotá → flight → Medellín; Yosemite).
+- Ideas not done: animated "play the trip", a printable itinerary.
 
 ### ✅ Phase 4 — Photos per place (shipped Dec 2026)
 - Up to 10 photos per visited place (300 per map). The browser shrinks each one before upload — JPEG ≤1600px (~100–400 KB) plus a ≤400px thumbnail — which also strips EXIF/GPS. JPEG rather than WebP because Safari can't encode WebP from a canvas.
@@ -48,7 +47,7 @@ Goal for v2 (set 2026-12-09): get real people using Pinbook by (1) making the ex
 - Not done: importing into an *existing* map, visit dates from Takeout (it has none), Google's "Labeled"/"Starred" GeoJSON files.
 
 ### ✅ Phase 6 — Sharing polish (shipped Dec 2026)
-- Link-preview cards: `functions/index.js` fills the Open Graph / Twitter tags per shared map (trip name, "N places over N days · Top picks: …", a photo from the best-rated place with one, else `public/og.png`). Built from the viewer view, so unvisited places never leak. Map pages are `noindex`.
+- Link-preview cards: `functions/index.js` fills the Open Graph / Twitter tags per shared map (trip name, "N places · Top picks: …", a photo from the best-rated place with one, else `public/og.png`). Built from the viewer view, so unvisited places never leak. Map pages are `noindex`.
 - "Open in Google Maps" on each place (popup, viewer cards, selected owner card): by Place ID, then Takeout CID, then coordinates.
 - "★ Top picks" filter chip (visited + rated 4★+), combinable with a category.
 - Not done: export map as image/PDF; a per-map rendered map image for previews (would need a rendering service).

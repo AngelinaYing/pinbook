@@ -22,10 +22,9 @@ export function mapPreview(view, mapId, origin) {
   const labels = usedTrips.length ? usedTrips : Object.values(view.trips || {}).map(t => t?.label).filter(Boolean);
   const name = clip(labels.length > 2 ? `${labels[0]} + ${labels.length - 1} more trips` : labels.join(' & ') || 'A trip', 80);
 
-  const days = new Set(places.map(p => p.date).filter(Boolean)).size;
   const top = places.filter(p => p.rating >= 4).sort((a, b) => b.rating - a.rating).slice(0, 3).map(p => p.name);
   const bits = [];
-  if (places.length) bits.push(`${places.length} place${places.length === 1 ? '' : 's'}${days > 1 ? ` over ${days} days` : ''}`);
+  if (places.length) bits.push(`${places.length} place${places.length === 1 ? '' : 's'}`);
   if (top.length) bits.push(`Top picks: ${top.join(', ')}`);
   bits.push('A trip map made with Pinbook');
 

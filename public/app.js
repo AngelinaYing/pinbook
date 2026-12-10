@@ -96,18 +96,9 @@ const DEMO_RATINGS = {
   69: { visited: 'went', rating: 5, comment: "The classic postcard shot of the valley. Pull over, it's worth the two minutes." },
 };
 
-// Visit date/time for the demo's visited places, so the demo shows a day-by-day route
-// (Bogotá → flight → Medellín; two days in Yosemite). Invented, like DEMO_RATINGS.
-const DEMO_WHEN = {
-  57: ['2025-03-14', '14:00'], 48: ['2025-03-14', '16:00'], 55: ['2025-03-14', '17:45'], 22: ['2025-03-14', '22:00'],
-  21: ['2025-03-15', '12:30'], 20: ['2025-03-15', '21:30'], 59: ['2025-03-15', '23:30'],
-  53: ['2025-03-16', '11:00'],
-  58: ['2025-03-17', '15:00'], 29: ['2025-03-17', '19:30'],
-  35: ['2025-03-18', '10:00'], 36: ['2025-03-18', '13:00'], 30: ['2025-03-18', '16:00'], 34: ['2025-03-18', '20:00'],
-  32: ['2025-03-19', '20:30'],
-  62: ['2023-07-08', '15:00'], 68: ['2023-07-08', '17:00'], 69: ['2023-07-08', '18:00'], 65: ['2023-07-08', '19:30'],
-  60: ['2023-07-09', '08:00'], 66: ['2023-07-09', '15:00'], 63: ['2023-07-09', '19:00'],
-};
+// Visit order of the demo's visited places, so the demo opens with a route
+// (Bogotá → flight → Medellín; Yosemite). Invented, like DEMO_RATINGS.
+const DEMO_ORDER = [57, 48, 55, 22, 21, 20, 59, 53, 58, 29, 35, 36, 30, 34, 32, 62, 68, 69, 65, 60, 66, 63];
 
 // ══════════════════ LIVE STATE (populated by the demo, an import, or a shared link) ══════════════════
 let TRIPS = {};
@@ -115,7 +106,7 @@ let places = [];
 let ratings = {};
 let isDemo = false;
 // loadedKey says what is on screen: 'demo', 'map:<id>' (owner or viewer), or null.
-const state = { trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null, top: false };
+const state = { dateOpenId: null, trip: 'all', cat: 'all', query: '', activeId: null, editingId: null, viewer: false, loadedKey: null, showRoute: true, mapId: null, top: false };
 
 // ══════════════════ SAVED MAPS ══════════════════
 // The server (MAPS KV) is the source of truth. localStorage holds this browser's index of maps it
@@ -303,18 +294,12 @@ function makeIcon(p) {
   });
 }
 
-// ── visit date/time helpers (stored as 'YYYY-MM-DD' and 'HH:MM', trip-local, no timezone)
-function fmtDate(d, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
+// Optional visit date, stored as 'YYYY-MM-DD' (trip-local, no timezone).
+function fmtDate(d) {
   if (!d) return '';
   const [y, m, dd] = d.split('-').map(Number);
-  return new Date(y, m - 1, dd).toLocaleDateString(undefined, opts);
+  return new Date(y, m - 1, dd).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
-function fmtTime(t) {
-  if (!t) return '';
-  const [h, m] = t.split(':').map(Number);
-  return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-}
-function fmtWhen(r) { return [fmtDate(r.date), fmtTime(r.time)].filter(Boolean).join(' · '); }
 
 function tooltipHtml(p) {
   const r = ratings[p.id];
@@ -334,7 +319,8 @@ function popupHtml(p) {
   const badge = r.visited === 'went' ? ' · <span style="color:#16a34a;">visited</span>'
              : r.visited === 'skipped' ? ' · <span style="color:#94a3b8;">skipped</span>' : '';
   const it = itin.byId[p.id];
-  const when = fmtWhen(r) ? `<div style="font-size:11px;color:#777;margin-top:3px;">📅 ${it ? `<b style="color:${it.color}">Day ${it.day} · stop ${it.stop}</b> · ` : ''}${escapeHtml(fmtWhen(r))}</div>` : '';
+  const whenBits = [it ? `<b style="color:${it.color}">Stop ${it.stop}</b> of ${it.of}` : '', r.date ? '📅 ' + escapeHtml(fmtDate(r.date)) : ''].filter(Boolean);
+  const when = whenBits.length ? `<div style="font-size:11px;color:#777;margin-top:3px;">${whenBits.join(' · ')}</div>` : '';
   const ph = (r.photos || []).length && state.mapId
     ? `<img class="popup-photo" src="${photoUrl(r.photos[0], true)}" alt="" onclick="openLightbox(event,${p.id},0)">` : '';
   return `<div style="font-family:-apple-system,sans-serif;min-width:150px;max-width:230px;">
@@ -388,42 +374,20 @@ function catCounts() {
 }
 
 // ══════════════════ ITINERARY + ROUTE ══════════════════
-// A trip's "stops" are its dated, not-skipped places in visit order (date, then time, then the
-// order they were added). Each date is a day: Day N counts from the trip's start date when it has
-// one, otherwise from the first dated stop. Days get their own color; stops are numbered per day.
+// A trip's "stops" are its visited places in list order — the owner sets that order by
+// dragging cards in the sidebar. Stops are numbered per trip and drawn in the trip's color.
 // The route is straight lines between consecutive stops (road routing would cost money).
-const DAY_COLORS = ['#e8520a', '#2563eb', '#16a34a', '#9333ea', '#db2777', '#0891b2', '#ca8a04', '#475569'];
 const LONG_JUMP_M = 100000;   // > 100 km between stops reads as a flight/long drive → dashed
 let itin = { byId: {}, trips: {} };
 let routeLayer = null, routeCtlBtn = null;
 
-function daysBetween(a, b) {
-  const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
-  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
-}
-
 function computeItinerary() {
   const byId = {}, trips = {};
-  const order = new Map(places.map((p, i) => [p.id, i]));
   Object.keys(TRIPS).forEach(tk => {
-    const stops = places
-      .filter(p => p.trip === tk && ratings[p.id]?.date && ratings[p.id].visited !== 'skipped')
-      .sort((a, b) => whenKey(a).localeCompare(whenKey(b)) || order.get(a.id) - order.get(b.id));
+    const stops = places.filter(p => p.trip === tk && ratings[p.id]?.visited === 'went');
     if (!stops.length) return;
-    const start = TRIPS[tk].startDate;
-    const dates = [...new Set(stops.map(p => ratings[p.id].date))];
-    const dayNum = d => {
-      const fromStart = start ? daysBetween(start, d) + 1 : 0;
-      return fromStart >= 1 ? fromStart : dates.indexOf(d) + 1;
-    };
-    let lastDate = null, stopN = 0;
-    stops.forEach(p => {
-      const d = ratings[p.id].date;
-      if (d !== lastDate) { stopN = 0; lastDate = d; }
-      stopN++;
-      const day = dayNum(d);
-      byId[p.id] = { day, stop: stopN, date: d, color: DAY_COLORS[(day - 1) % DAY_COLORS.length] };
-    });
+    const color = safeColor(TRIPS[tk].color);
+    stops.forEach((p, i) => { byId[p.id] = { stop: i + 1, of: stops.length, color }; });
     trips[tk] = stops;
   });
   return { byId, trips };
@@ -457,15 +421,12 @@ function drawRoute() {
     for (let i = 1; i < stops.length; i++) {
       const a = stops[i - 1], b = stops[i];
       const A = L.latLng(a.lat, a.lng), B = L.latLng(b.lat, b.lng);
-      const sameDay = itin.byId[a.id].date === itin.byId[b.id].date;
       const dist = A.distanceTo(B);
-      // Long jumps (flights, long drives) are dashed in the arriving day's color; short overnight
-      // hops to the next day are dotted gray; same-day legs are solid in the day's color.
-      const long = dist > LONG_JUMP_M;
-      const color = (sameDay || long) ? itin.byId[b.id].color : '#9ca3af';
-      const dash = long ? '10 8' : (!sameDay ? '2 7' : null);
+      // Long jumps (flights, long drives) are dashed; everything else is a solid line.
+      const color = itin.byId[b.id].color;
+      const dash = dist > LONG_JUMP_M ? '10 8' : null;
       L.polyline([A, B], {
-        color, weight: (sameDay || long) ? 3 : 2, opacity: (sameDay || long) ? 0.8 : 0.7, dashArray: dash,
+        color, weight: 3, opacity: 0.8, dashArray: dash,
         interactive: false, lineCap: 'round',
       }).addTo(routeLayer);
       if (dist < 40) continue;   // same spot — no room for an arrow
@@ -494,13 +455,6 @@ function addRouteControl() {
     },
   });
   new RouteCtl({ position: 'topright' }).addTo(map);
-}
-
-function fitDay(date, tripKey) {
-  const pts = places.filter(p => ratings[p.id]?.date === date && (!tripKey || p.trip === tripKey)).map(p => [p.lat, p.lng]);
-  if (!pts.length) return;
-  if (pts.length === 1) map.setView(pts[0], 15, { animate: true });
-  else map.fitBounds(pts, { padding: [60, 60], maxZoom: 15, animate: true });
 }
 
 // ══════════════════ BOT CHECK (Turnstile) ══════════════════
@@ -763,9 +717,6 @@ function renderFilters() {
   document.getElementById('filters').innerHTML = html.join('');
 }
 
-// Sort key for the agenda: dated places by date then time; undated last, in the order added.
-function whenKey(p) { const r = ratings[p.id]; return (r.date || '9999-12-31') + 'T' + (r.time || '99:99'); }
-
 function render() {
   itin = computeItinerary();
   const show = visible();
@@ -802,42 +753,13 @@ function render() {
   } else if (!show.length) {
     list.innerHTML = '<div class="empty-state">No places match your search.</div>';
   } else {
-    const anyDated = show.some(p => ratings[p.id].date);
-    let html = '';
-    if (anyDated) {
-      const sorted = show.map((p, i) => ({ p, i }))
-        .sort((a, b) => whenKey(a.p).localeCompare(whenKey(b.p)) || a.i - b.i)
-        .map(x => x.p);
-      let lastKey;
-      sorted.forEach(p => {
-        const d = ratings[p.id].date || '';
-        const key = d ? p.trip + '|' + d : '';
-        if (key !== lastKey) {
-          if (d) {
-            const sib = sorted.find(x => x.trip === p.trip && ratings[x.id].date === d && itin.byId[x.id]);
-            const it = sib ? itin.byId[sib.id] : null;
-            const n = sorted.filter(x => ratings[x.id].date === d && x.trip === p.trip).length;
-            html += `<button type="button" class="day-head dated" data-date="${escapeHtml(d)}" data-trip="${escapeHtml(p.trip)}" title="Zoom the map to this day">
-                <span class="day-dot" style="background:${it ? it.color : '#ccc'}"></span>
-                ${it ? `Day ${it.day} · ` : ''}${escapeHtml(fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' }))}
-                <span class="day-count">${n} place${n === 1 ? '' : 's'}</span>
-              </button>`;
-          } else {
-            html += '<div class="day-head">Unscheduled</div>';
-          }
-          lastKey = key;
-        }
-        html += cardHtml(p, canEdit);
-      });
-    } else {
-      html = show.map(p => cardHtml(p, canEdit)).join('');
-    }
+    const html = show.map(p => cardHtml(p, canEdit, show)).join('');
     list.innerHTML = html;
   }
   renderTaste();
 }
 
-function cardHtml(p, canEdit) {
+function cardHtml(p, canEdit, show) {
   const r = ratings[p.id];
   const active = state.activeId === p.id;
   const editing = canEdit && state.editingId === p.id;
@@ -860,20 +782,27 @@ function cardHtml(p, canEdit) {
     body = p.note ? `<div class="card-note">${escapeHtml(p.note)}</div>` : '';
   }
 
-  // When: editable date + time for the owner, plain text for viewers.
+  const it = itin.byId[p.id];
+  const handle = canEdit && show.length > 1
+    ? `<button type="button" class="drag-handle" aria-label="Move ${escapeHtml(p.name)} — drag, or use the arrow keys"
+        title="Drag to reorder" onclick="event.stopPropagation()"
+        onpointerdown="startCardDrag(event,${p.id})" onkeydown="moveCardKey(event,${p.id})">⠿</button>` : '';
+
+  // Optional date: owners get a small "Add date" link until they set one; viewers see it as text.
   let when = '';
-  if (canEdit) {
+  if (canEdit && (r.date || state.dateOpenId === p.id)) {
     const min = trip.startDate ? ` min="${escapeHtml(trip.startDate)}"` : '';
     const max = trip.endDate ? ` max="${escapeHtml(trip.endDate)}"` : '';
     when = `<div class="card-when" onclick="event.stopPropagation()">
         <span class="when-ico" aria-hidden="true">📅</span>
-        <input type="date" class="when-date" aria-label="Date visited" value="${escapeHtml(r.date || '')}"${min}${max}
-          onchange="setWhen(${p.id},'date',this.value)" onblur="resortIfNeeded()">
-        <input type="time" class="when-time" aria-label="Time visited" value="${escapeHtml(r.time || '')}"
-          onchange="setWhen(${p.id},'time',this.value)" onblur="resortIfNeeded()">
+        <input type="date" class="when-date" id="date-${p.id}" aria-label="Date visited (optional)" value="${escapeHtml(r.date || '')}"${min}${max}
+          onchange="setDate(${p.id}, this.value)" onblur="closeDateIfEmpty(${p.id})">
+        ${r.date ? `<button type="button" class="when-clear" onclick="setDate(${p.id}, '', true)" title="Remove date" aria-label="Remove date">✕</button>` : ''}
       </div>`;
-  } else if (fmtWhen(r)) {
-    when = `<div class="card-when static">📅 ${escapeHtml(fmtWhen(r))}</div>`;
+  } else if (canEdit) {
+    when = `<button type="button" class="when-add" onclick="openDate(event, ${p.id})">📅 Add date</button>`;
+  } else if (r.date) {
+    when = `<div class="card-when static">📅 ${escapeHtml(fmtDate(r.date))}</div>`;
   }
 
   const actions = !canEdit
@@ -906,8 +835,8 @@ function cardHtml(p, canEdit) {
   return `
     <div class="place-card ${active ? 'highlighted' : ''} ${editing ? 'editing' : ''}" id="card-${p.id}" onclick="selectCard(${p.id})">
       <div class="card-top">
-        <span class="cat-icon">${CATS[p.cat]?.icon || '📍'}</span>
-        ${itin.byId[p.id] ? `<span class="stop-badge" style="background:${itin.byId[p.id].color}" title="Day ${itin.byId[p.id].day}, stop ${itin.byId[p.id].stop}">${itin.byId[p.id].stop}</span>` : ''}
+        ${handle}<span class="cat-icon">${CATS[p.cat]?.icon || '📍'}</span>
+        ${it ? `<span class="stop-badge" style="background:${it.color}" title="Stop ${it.stop} of ${it.of}">${it.stop}</span>` : ''}
         <span class="card-name">${escapeHtml(p.name)}</span>
         <div class="trip-dot" style="background:${safeColor(trip.color)}" title="${escapeHtml(trip.label || '')}"></div>
         ${editBtn}
@@ -949,17 +878,26 @@ function setComment(id, val) {
   const m = markers[id];
   if (m && m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(places.find(p => p.id === id)));
 }
-// Saves immediately but only re-sorts the list on blur — re-rendering mid-typing would steal focus.
-let resortPending = false;
-function setWhen(id, field, val) {
-  if (state.viewer) return;
-  ratings[id][field] = val || '';
-  resortPending = true;
+function setDate(id, val, rerender = false) {
+  if (state.viewer || !ratings[id]) return;
+  ratings[id].date = /^\d{4}-\d{2}-\d{2}$/.test(val || '') ? val : '';
   markDirty();
+  if (rerender) { state.dateOpenId = null; render(); return; }
   const m = markers[id];
   if (m && m.isPopupOpen && m.isPopupOpen()) m.setPopupContent(popupHtml(places.find(p => p.id === id)));
 }
-function resortIfNeeded() { if (resortPending) { resortPending = false; render(); } }
+function openDate(e, id) {
+  e.stopPropagation();
+  state.dateOpenId = id;
+  render();
+  const input = document.getElementById('date-' + id);
+  if (input) { input.focus(); try { input.showPicker(); } catch {} }
+}
+// Re-render on blur so a newly set date gets its ✕, and an untouched empty field collapses back.
+function closeDateIfEmpty(id) {
+  if (cardDrag) return;
+  if (state.dateOpenId === id || ratings[id]?.date) { state.dateOpenId = null; setTimeout(render, 0); }
+}
 function toggleEdit(e, id) {
   e.stopPropagation();
   state.editingId = state.editingId === id ? null : id;
@@ -990,6 +928,145 @@ function deletePlace(id) {
   markDirty();
 }
 
+// ── reorder: drag a card by its ⠿ handle (mouse or touch), or focus the handle and use ↑/↓.
+// The list order is the trip's visit order, so it also drives the route. Only the cards on
+// screen are reordered: they swap among the slots they already hold in `places`, so places
+// hidden by a filter or another trip's tab keep their positions.
+function applyOrder(ids) {
+  const want = new Set(ids);
+  const byId = new Map(places.map(p => [p.id, p]));
+  let k = 0;
+  const next = places.map(p => (want.has(p.id) ? byId.get(ids[k++]) : p));
+  if (next.every((p, i) => p === places[i])) return false;
+  places = next;
+  render();
+  markDirty();
+  return true;
+}
+function shownCardIds() {
+  return [...document.querySelectorAll('#placeList .place-card')].map(c => Number(c.id.slice(5)));
+}
+
+function moveCardKey(e, id) {
+  const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+  if (!dir || state.viewer) return;
+  e.preventDefault(); e.stopPropagation();
+  const ids = shownCardIds(), i = ids.indexOf(id), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  if (applyOrder(ids)) {
+    const h = document.querySelector(`#card-${id} .drag-handle`);
+    if (h) { h.focus(); h.scrollIntoView({ block: 'nearest' }); }
+  }
+}
+
+let cardDrag = null;
+function startCardDrag(e, id) {
+  if (state.viewer || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (cardDrag) endCardDrag();
+  const card = document.getElementById('card-' + id);
+  const list = document.getElementById('placeList');
+  if (!card) return;
+  e.preventDefault(); e.stopPropagation();
+  if (document.activeElement && document.activeElement !== e.currentTarget) document.activeElement.blur();
+  // On phones the whole sidebar scrolls, on desktop the list does — autoscroll whichever it is.
+  let scroller = list;
+  while (scroller && scroller !== document.body && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
+  const rect = card.getBoundingClientRect();
+  cardDrag = { id, card, list, scroller, pointerId: e.pointerId, ty: 0, y: e.clientY,
+               grab: e.clientY - rect.top, h: rect.height, raf: 0 };
+  card.classList.add('dragging');
+  list.classList.add('reordering');
+  document.body.classList.add('card-dragging');
+  // Listen on the window, not the handle: the card's DOM position changes mid-drag, and a
+  // pointer capture on the handle would be lost the first time it did.
+  window.addEventListener('pointermove', onCardDragMove, { passive: false });
+  window.addEventListener('pointerup', endCardDrag);
+  window.addEventListener('pointercancel', endCardDrag);
+  window.addEventListener('blur', endCardDrag);
+  cardDrag.raf = requestAnimationFrame(cardDragFrame);
+}
+// Where an element sits in client coordinates ignoring any transform on it (offsetTop is
+// layout-only, so in-flight slide animations don't confuse the swap test).
+function naturalTop(el, d) {
+  return d.card.getBoundingClientRect().top - d.ty + (el.offsetTop - d.card.offsetTop);
+}
+// Slide a card from where it was to where it now is (FLIP).
+function slideFrom(el, oldTop) {
+  const dy = oldTop - el.getBoundingClientRect().top;
+  if (!dy) return;
+  el.style.transition = 'none';
+  el.style.transform = `translateY(${dy}px)`;
+  el.getBoundingClientRect();
+  el.style.transition = 'transform .16s ease';
+  el.style.transform = '';
+}
+function positionCardDrag() {
+  const d = cardDrag;
+  const center = d.y - d.grab + d.h / 2;
+  // Swap with a neighbour once the dragged card's centre passes the neighbour's middle. The
+  // neighbour is what moves in the DOM, so the dragged card (and the pointer on it) stays put.
+  for (let guard = 0; guard < 200; guard++) {
+    const prev = d.card.previousElementSibling, next = d.card.nextElementSibling;
+    if (prev?.classList.contains('place-card') && center < naturalTop(prev, d) + prev.offsetHeight / 2) {
+      const old = prev.getBoundingClientRect().top;
+      d.list.insertBefore(prev, d.card.nextElementSibling);
+      slideFrom(prev, old);
+      continue;
+    }
+    if (next?.classList.contains('place-card') && center > naturalTop(next, d) + next.offsetHeight / 2) {
+      const old = next.getBoundingClientRect().top;
+      d.list.insertBefore(next, d.card);
+      slideFrom(next, old);
+      continue;
+    }
+    break;
+  }
+  // Keep the card under the pointer: where it would sit untransformed, versus where the pointer is.
+  const natural = d.card.getBoundingClientRect().top - d.ty;
+  d.ty = d.y - d.grab - natural;
+  d.card.style.transform = `translateY(${d.ty}px)`;
+}
+function onCardDragMove(e) {
+  if (!cardDrag || e.pointerId !== cardDrag.pointerId) return;
+  e.preventDefault();
+  cardDrag.y = e.clientY;
+}
+// One update per frame: follow the pointer, swap neighbours, autoscroll near the edges.
+function cardDragFrame() {
+  const d = cardDrag; if (!d) return;
+  if (d.scroller) {
+    const r = d.scroller.getBoundingClientRect(), edge = 56;
+    const v = d.y < r.top + edge ? -(r.top + edge - d.y) / 3
+            : d.y > r.bottom - edge ? (d.y - (r.bottom - edge)) / 3 : 0;
+    if (v) d.scroller.scrollTop += Math.max(-18, Math.min(18, v));
+  }
+  positionCardDrag();
+  d.raf = requestAnimationFrame(cardDragFrame);
+}
+function endCardDrag(e) {
+  const d = cardDrag; if (!d) return;
+  if (e && e.pointerId !== undefined && e.pointerId !== d.pointerId) return;
+  cardDrag = null;
+  cancelAnimationFrame(d.raf);
+  window.removeEventListener('pointermove', onCardDragMove);
+  window.removeEventListener('pointerup', endCardDrag);
+  window.removeEventListener('pointercancel', endCardDrag);
+  window.removeEventListener('blur', endCardDrag);
+  d.list.classList.remove('reordering');
+  document.body.classList.remove('card-dragging');
+  // Settle the card into its slot, then save the new order.
+  const card = d.card;
+  card.style.transition = 'transform .14s ease';
+  card.style.transform = '';
+  setTimeout(() => {
+    card.classList.remove('dragging');
+    card.style.transition = '';
+    const ids = shownCardIds();
+    if (!applyOrder(ids)) document.querySelectorAll('#placeList .place-card').forEach(c => { c.style.transition = ''; c.style.transform = ''; });
+  }, 140);
+}
+
 function renderTaste() {
   const el = document.getElementById('tasteContent');
   const rated = places.filter(p => ratings[p.id].visited === 'went' && ratings[p.id].rating > 0);
@@ -1016,10 +1093,6 @@ document.getElementById('tripTabs').addEventListener('click', e => {
   const b = e.target.closest('.trip-tab'); if (!b) return;
   state.trip = b.dataset.trip; state.cat = 'all'; state.top = false; state.activeId = null;
   renderTripTabs(); fitTrip(state.trip); render();
-});
-document.getElementById('placeList').addEventListener('click', e => {
-  const h = e.target.closest('.day-head.dated'); if (!h) return;
-  fitDay(h.dataset.date, h.dataset.trip);
 });
 document.getElementById('filters').addEventListener('click', e => {
   const b = e.target.closest('.filter-chip'); if (!b) return;
@@ -1097,9 +1170,10 @@ function enterDemo({ push = true } = {}) {
     ratings[p.id] = DEMO_RATINGS[p.id]
       ? { ...DEMO_RATINGS[p.id] }
       : { visited: null, rating: 0, comment: p.note || '' };
-    const w = DEMO_WHEN[p.id];
-    if (w) { ratings[p.id].date = w[0]; ratings[p.id].time = w[1]; }
   });
+  // Visited places first, in the invented visit order, so the demo's route reads well.
+  const rank = id => { const i = DEMO_ORDER.indexOf(id); return i < 0 ? Infinity : i; };
+  places.sort((a, b) => rank(a.id) - rank(b.id));
   isDemo = true;
   state.mapId = null;
   state.viewer = false; state.trip = 'all'; state.cat = 'all'; state.top = false; state.query = ''; state.activeId = null; state.editingId = null;
@@ -1164,11 +1238,19 @@ async function openMap(id, { asViewer = false, history: hist = 'replace' } = {})
 
 function splitPlaces(rawPlaces) {
   const ps = [], rs = {};
-  rawPlaces.forEach(({ visited, rating, comment, date, time, photos, ...p }) => {
+  // Maps saved before Dec 10 2026 (every place carried a `time` field then) were listed by visit
+  // date + time. Keep that as the list order once; the next save drops `time`, so from then on
+  // the owner's own drag order wins and the optional date is only a label.
+  const whenKey = p => (p.date || '9999-12-31') + 'T' + (p.time || '99:99');
+  const ordered = rawPlaces.some(p => p && 'time' in p)
+    ? rawPlaces.map((p, i) => ({ p, i })).sort((a, b) => whenKey(a.p).localeCompare(whenKey(b.p)) || a.i - b.i).map(x => x.p)
+    : rawPlaces;
+  ordered.forEach(({ visited, rating, comment, date, time, photos, ...p }) => {
     p.id = Number(p.id);   // ids end up in inline handlers — never let a string through
     if (!Number.isFinite(p.id)) return;
     ps.push(p);
-    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '', date: date || '', time: time || '',
+    rs[p.id] = { visited: visited ?? null, rating: rating || 0, comment: comment || '',
+      date: typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
       photos: Array.isArray(photos) ? photos.filter(x => typeof x === 'string' && /^[A-Za-z0-9_-]{16}$/.test(x)) : [] };
   });
   return { ps, rs };
@@ -1328,24 +1410,13 @@ async function pickSuggestion(s) {
 
 function nextPlaceId() { return places.reduce((m, p) => Math.max(m, p.id), 0) + 1; }
 
-// New places default to the date of the last place added to this trip (people tend to add in
-// order), or today if today falls inside the trip's dates.
-function defaultDate(tripKey) {
-  const last = [...places].reverse().find(p => p.trip === tripKey && ratings[p.id]?.date);
-  if (last) return ratings[last.id].date;
-  const t = TRIPS[tripKey] || {};
-  const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  if (t.startDate && today >= t.startDate && (!t.endDate || today <= t.endDate)) return today;
-  return '';
-}
-
 function addPlace(d) {
   const trip = (state.trip !== 'all' && TRIPS[state.trip]) ? state.trip : Object.keys(TRIPS)[0];
   const id = nextPlaceId();
   const p = { id, trip, name: d.name, cat: CATS[d.cat] ? d.cat : 'activity', lat: d.lat, lng: d.lng,
               city: d.city || null, placeId: d.placeId, address: d.address || '', note: '' };
   places.push(p);
-  ratings[id] = { visited: 'went', rating: 0, comment: '', date: defaultDate(trip), time: '' };
+  ratings[id] = { visited: 'went', rating: 0, comment: '' };
   createMarker(p);
   state.cat = 'all'; state.top = false; state.query = ''; document.getElementById('searchInput').value = '';
   state.activeId = id; state.editingId = null;
@@ -2031,7 +2102,7 @@ async function confirmImport() {
   });
   const newRatings = {};
   resolved.forEach(p => {
-    newRatings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '', date: '', time: '', photos: [] };
+    newRatings[p.id] = { visited: draftGo[p.id] ? 'went' : 'skipped', rating: 0, comment: p.note || '', photos: [] };
   });
   const payload = buildMapPayload(newTrips, newPlaces, newRatings);
 

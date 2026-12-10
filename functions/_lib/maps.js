@@ -9,7 +9,6 @@
 export const MAX_PLACES = 500;
 export const MAX_BODY_BYTES = 1_000_000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_RE = /^\d{2}:\d{2}$/;
 const KEY_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const PHOTO_ID_RE = /^[A-Za-z0-9_-]{16}$/;
@@ -57,8 +56,7 @@ export async function readMapBody(request) {
   const bad = places.find(p => !p || !Number.isInteger(p.id) || !trips[p.trip] || typeof p.name !== 'string' ||
     typeof p.lat !== 'number' || typeof p.lng !== 'number' || (p.cat && typeof p.cat !== 'string'));
   if (bad) return { error: 'Every place needs an id, a trip, a name and coordinates.', status: 400 };
-  const badWhen = places.find(p => (p.date && !DATE_RE.test(p.date)) || (p.time && !TIME_RE.test(p.time)));
-  if (badWhen) return { error: 'Visit dates must be YYYY-MM-DD and times HH:MM.', status: 400 };
+  if (places.some(p => p.date && !DATE_RE.test(p.date))) return { error: 'Visit dates must be YYYY-MM-DD.', status: 400 };
   if (places.some(p => p.photos !== undefined && (!Array.isArray(p.photos) ||
       p.photos.some(id => typeof id !== 'string' || !PHOTO_ID_RE.test(id))))) {
     return { error: 'Bad photo list.', status: 400 };

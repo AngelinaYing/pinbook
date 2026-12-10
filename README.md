@@ -1,6 +1,6 @@
 # Pinbook
 
-A personal travel journal on a map: start a trip, pin the places you went (with the day and time), rate them, keep notes — then share one link with friends. Importing a Google Maps "saved places" export is an optional shortcut.
+A personal travel journal on a map: start a trip, pin the places you went, put them in the order you visited, rate them, keep notes — then share one link with friends. Importing a Google Maps "saved places" export is an optional shortcut.
 
 **Live:** https://pinbook-bd9.pages.dev
 **Repo:** https://github.com/AngelinaYing/pinbook
@@ -10,8 +10,8 @@ A personal travel journal on a map: start a trip, pin the places you went (with 
 **Default flow — create in the app:**
 1. **Start a trip** (landing page or "＋ New trip" in My trips): name + optional start/end dates. The map is saved immediately (empty).
 2. **Add a place you went…** — type 3+ characters, pick a suggestion; the pin drops on the map. Search runs through `/api/places/*` (Google Places Autocomplete + Place Details, cost-capped — see "Search costs").
-3. Each place card has a **date + time** (limited to the trip's dates; new places default to the previous place's date). Once anything is dated, the list groups by day, sorted by time, with undated places under "Unscheduled".
-4. Dated places become the trip's **route**: numbered stops per day, a color per day, arrows between stops in visit order (dashed for jumps over 100 km), with a **Route on/off** toggle on the map. Day headers in the list ("Day 2 · Sun, May 3") zoom the map to that day.
+3. Each place card (owner only) has a **⠿ handle**: drag it to reorder the list (mouse or touch, the list autoscrolls), or focus it and press ↑/↓. The list order is the visit order. With a filter on, only the cards shown swap among themselves. A visit **date** is optional ("📅 Add date" on the card, limited to the trip's dates, ✕ to remove); it is only a label and doesn't change the order. Viewers see it too.
+4. Visited places become the trip's **route** in list order: numbered stops in the trip's color, arrows between stops (dashed for jumps over 100 km), with a **Route on/off** toggle on the map.
 5. **📷 Add photos** on a visited place (up to 10). They're shrunk in the browser (≤1600px JPEG + thumbnail, EXIF/GPS stripped) and stored in R2; tap a thumbnail for the full-screen viewer. Removing a photo or its place deletes it from storage.
 6. **Sharing:** a shared link unfurls in iMessage/WhatsApp/Slack with the trip name, a summary and a photo. Friends can tap **Open in Google Maps** on any place and use the **★ Top picks** filter (4★+).
 7. **⋯** on a card opens the edit panel: change category, drag the pin on the map to fix its location, delete the place. **✎ Edit trip** renames the trip / changes its dates.
@@ -107,11 +107,11 @@ npx wrangler pages secret put GOOGLE_MAPS_KEY --project-name=pinbook   # pastes 
 | Change the demo dataset | `public/app.js` → `PLACES_DEMO` and `DEMO_RATINGS` near the top |
 | Change what a shared map stores/shows | `functions/_lib/maps.js` (`viewerView`, validation) and `public/app.js` → `loadViewerData()` / `buildMapPayload()` |
 | Change how place search works / what it costs | `functions/_lib/places.js` (field mask, bias radius) and `public/app.js` → "ADD A PLACE" block (debounce, min chars, cache) |
-| Change the place card (date/time, edit panel) | `public/app.js` → `cardHtml()`; day grouping in `render()` |
-| Change the route / day colors / arrows | `public/app.js` → "ITINERARY + ROUTE" block (`computeItinerary`, `drawRoute`, `DAY_COLORS`, `LONG_JUMP_M`) |
+| Change the place card (reorder handle, edit panel) | `public/app.js` → `cardHtml()`; drag/keyboard reorder in `startCardDrag` / `moveCardKey` / `applyOrder` |
+| Change the route / arrows | `public/app.js` → "ITINERARY + ROUTE" block (`computeItinerary`, `drawRoute`, `LONG_JUMP_M`) |
 | Change the link-preview card | `functions/_lib/preview.js` (text, cover photo) and `public/og.png` (default image, 1200×630) |
 | Change photo sizes / limits | `public/app.js` → "PHOTOS" block (`shrinkPhoto`, `MAX_PHOTOS`) and `functions/_lib/photos.js` (server caps) |
-| Change the demo's visit dates | `public/app.js` → `DEMO_WHEN` |
+| Change the demo's visit order | `public/app.js` → `DEMO_ORDER` |
 | Change autosave timing or what counts as an edit | `public/app.js` → `SAVE_DELAY`, `markDirty()` (called from `setVisited` / `setRating` / `setComment`) |
 | Add a tracked usage event | Server: `logEvent(env, 'name', …)`; client: `track('name')` + add the name to `CLIENT_EVENTS` in `functions/_lib/events.js` |
 | Add a new API route | New file under `functions/api/` — Cloudflare Pages uses file-based routing automatically, `[id].js` = dynamic segment |
