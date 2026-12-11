@@ -4,3 +4,6 @@ node_modules/
 .DS_Store
 npm-debug.log*
 .stats.env
+
+# Raw Google Takeout exports (personal location history) — never commit
+fixtures/*.zip

@@ -12,7 +12,7 @@ Full product spec, phased framework (Discovery → Planning → Building → Pol
 
 - **Live site:** https://pinbook-bd9.pages.dev
 - **Repo:** https://github.com/AngelinaYing/pinbook (public)
-- **Cloudflare Pages project:** `pinbook` (account: angelinayyt@gmail.com)
+- **Cloudflare Pages project:** `pinbook`
 - **KV namespaces:** `GEOCODE_CACHE` (CID → resolved place, shared/permanent cache) and `MAPS` (mapId → saved map JSON incl. `editTokenHash`) — ids are in `wrangler.toml`
 - **Place search:** `functions/api/places/*` + `functions/_lib/places.js` — Google Places Autocomplete + Essentials-only Place Details. Keep it cheap: never request Pro/Enterprise fields (e.g. `displayName`, rating, photos) in the details field mask; name comes from the suggestion. Cost caps live in Google Cloud quotas (README "Search costs").
 - **Import lookup:** `functions/_lib/pipeline.js` builds the `ChIJ…` place id from the Takeout link's feature id and calls Essentials Place Details (one call per place); fallback is IDs-only Text Search (free). Same rule: no Pro fields in either field mask.
